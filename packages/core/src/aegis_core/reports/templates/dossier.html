@@ -200,10 +200,14 @@
 
         {% if not screening.succeeded %}
           <p>
-            <b>Bu koşu sonuç üretmedi.</b> Başarısız bir tarama “temiz” anlamına gelmez.
+            <b>{{ "Bu koşu kısmi sonuç verdi." if screening.partial else "Bu koşu sonuç üretmedi." }}</b> Başarısız bir tarama “temiz” anlamına gelmez.
             {%- if screening.error %} Hata: {{ screening.error }}{% endif %}
           </p>
-        {% elif screening.matches %}
+        {% endif %}
+        {% if screening.truncated %}
+          <p>Aday sayısı sınırı aştı, tamamı gösterilemedi: {{ screening.truncated | join(", ") }}.</p>
+        {% endif %}
+        {% if screening.matches %}
           <table>
             <tr>
               <th>Taranan</th>
@@ -230,6 +234,7 @@
                 <td>
                   {{ match.decision_label }}
                   {%- if match.decided_automatically %}<br /><span class="small muted">eşik bandı kararı</span>{% endif %}
+                  {%- if match.carried %}<br /><span class="small muted">önceki karar taşındı</span>{% endif %}
                   {%- if match.review_note %}<br /><span class="small">Gerekçe: {{ match.review_note }}</span>{% endif %}
                 </td>
                 <td class="small">
@@ -243,7 +248,7 @@
             Elenen eşleşmeler de tabloda yer alır: dosyanın savunması “neye bakıldı ve
             neden elendi” bilgisini içerir.
           </p>
-        {% else %}
+        {% elif screening.succeeded %}
           <p class="muted">
             Bu koşuda eşik üstünde aday bulunamadı (aday alt kesmesinin altındaki kayıtlar
             motor tarafından hiç döndürülmez).

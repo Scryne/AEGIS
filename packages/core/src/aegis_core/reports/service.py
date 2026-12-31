@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +45,7 @@ from aegis_core.models import (
 from aegis_core.reports import score_service
 from aegis_core.reports.dossier import DossierData, build_dossier
 from aegis_core.reports.render import render_dossier_docx, render_dossier_pdf
+from aegis_core.retention import retention_deadline
 from aegis_core.services import audit as audit_service
 
 logger = get_logger("aegis.reports.service")
@@ -127,7 +128,7 @@ async def create_dossier_report(
         size_bytes=stored.size_bytes,
         sha256=sha256_hex(payload),
         generated_by_user_id=actor_user_id,
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(report)
     await session.flush()

@@ -32,6 +32,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from aegis_core.models import DiscrepancySeverity, DiscrepancyStatus, ScreeningStatus
+from aegis_core.screening.normalization import turkish_lower
 from aegis_core.screening.thresholds import MatchDecision
 from aegis_core.screening.topics import has_pep_topic, has_sanction_topic
 
@@ -80,6 +81,13 @@ CODE_DISCREPANCY_CRITICAL = "discrepancy.critical_open"
 CODE_DISCREPANCY_OPEN = "discrepancy.open"
 CODE_SCREENING_FAILED = "screening.failed"
 CODE_SCREENING_MISSING = "screening.missing"
+CODE_SCREENING_UNCOVERED = "screening.uncovered_subjects"
+CODE_SCREENING_TRUNCATED = "screening.truncated"
+CODE_SCREENING_STALE_LIST = "screening.stale_list"
+CODE_SCREENING_AGED = "screening.aged"
+
+RESCREEN_NOTICE_DAYS = 30
+"""Bu süreden eski sonuç raporda açıkça söylenir. Mevzuat süresi değildir, yalnız bilgi notudur."""
 
 
 # ── Girdi görünümleri (ORM'den bağımsız) ─────────────────────────────────────
@@ -111,11 +119,29 @@ class ScreeningView:
     dataset: str
     matches: tuple[MatchView, ...] = ()
     error: str | None = None
+    superseded: bool = False
+    """Bu koşuda sonuç alınamayan her özne daha yeni bir koşuda tarandı: hata geride kaldı."""
 
     @property
     def succeeded(self) -> bool:
         """Koşu sonuç üretti mi (``failed`` bir sonuç DEĞİLDİR)."""
         return self.status == ScreeningStatus.COMPLETED.value
+
+
+@dataclass(frozen=True)
+class CoverageView:
+    """Taramanın dosyayı ne kadar kapsadığı: "sonuç temiz mi"den önce "sonuç tam mı"."""
+
+    uncovered: tuple[str, ...] = ()
+    """Bugün dosyada olan ama hiçbir başarılı koşuda taranmamış özneler."""
+
+    truncated: tuple[str, ...] = ()
+    """Adayları sınıra sığmayan özneler."""
+
+    stale_lists: tuple[str, ...] = ()
+    """Koşu anında eşikten eski ya da sürümü bilinmeyen listeler."""
+
+    last_completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -267,8 +293,8 @@ def _evaluate_screenings(
         if screening.succeeded:
             has_success = True
         elif screening.status == ScreeningStatus.FAILED.value:
-            failed += 1
-            continue
+            # Kısmi koşunun bulduğu adaylar gerçektir; yalnız "sonuç tam" denemez.
+            failed += not screening.superseded
         else:
             # queued/running: henüz sonuç yok, ama başarısız da değil.
             continue
@@ -318,7 +344,7 @@ def _evaluate_screenings(
                 needs_action=True,
                 title=f"{failed} tarama koşusu sonuç üretmedi",
                 rationale=(
-                    "Tarama motoruna erişilemediği için koşu başarısız oldu. Başarısız bir "
+                    "Tarama motoru dosyadaki öznelerin tamamı için sonuç döndürmedi. Başarısız bir "
                     "koşu “temiz” anlamına GELMEZ; tarama tekrarlanmadan dosya hakkında "
                     "sonuç çıkarılmamalıdır."
                 ),
@@ -371,6 +397,73 @@ def _evaluate_discrepancies(
         )
 
 
+def _evaluate_coverage(
+    coverage: CoverageView, assessed_at: datetime | None, accumulator: _Accumulator
+) -> None:
+    """Sonucun neyi **kapsamadığını** söyler; hiçbiri seviyeyi yükseltmez."""
+
+    def names(items: Sequence[str]) -> str:
+        shown = ", ".join(f"“{item}”" for item in items[:5])
+        return shown + (f" ve {len(items) - 5} özne daha" if len(items) > 5 else "")
+
+    if coverage.uncovered:
+        accumulator.add(
+            RiskFinding(
+                code=CODE_SCREENING_UNCOVERED,
+                needs_action=True,
+                title=f"{len(coverage.uncovered)} özne taranmadı",
+                rationale=(
+                    f"Dosyada yer alan {names(coverage.uncovered)} için sonuç üreten bir tarama "
+                    "yok: kayıt son taramadan sonra eklenmiş, adı değişmiş ya da koşu yarıda "
+                    "kalmış olabilir. Dosya yeniden taranmadan tamamlanmış sayılmaz."
+                ),
+            )
+        )
+    if coverage.truncated:
+        accumulator.add(
+            RiskFinding(
+                code=CODE_SCREENING_TRUNCATED,
+                needs_action=True,
+                title="Aday listesi sınıra sığmadı",
+                rationale=(
+                    f"{names(coverage.truncated)} için listelerde gösterilebilenden fazla benzer "
+                    "ad var. Ülke, doğum tarihi ya da kimlik bilgisi eklenip yeniden taranmalıdır."
+                ),
+            )
+        )
+    if coverage.stale_lists:
+        accumulator.add(
+            RiskFinding(
+                code=CODE_SCREENING_STALE_LIST,
+                title="Tarama güncel olmayan listeyle yapıldı",
+                rationale=(
+                    "Son tarama sırasında şu listelerin sürümü güncellik eşiğinden eskiydi ya da "
+                    f"bilinmiyordu: {', '.join(coverage.stale_lists)}. O tarihten sonra listeye "
+                    "eklenen kayıtlar bu sonuçta görünmez."
+                ),
+            )
+        )
+    if coverage.last_completed_at is not None and assessed_at is not None:
+        age = (assessed_at - coverage.last_completed_at).days
+        if age >= RESCREEN_NOTICE_DAYS:
+            accumulator.add(
+                RiskFinding(
+                    code=CODE_SCREENING_AGED,
+                    title=f"Son tarama {age} gün önce yapıldı",
+                    rationale=(
+                        "Listeler her gün değişir; bu sonuç son taramanın yapıldığı günü "
+                        "gösterir. Güncel durum için dosya yeniden taranmalı ya da izlemeye "
+                        "alınmalıdır."
+                    ),
+                )
+            )
+
+
+def _turkish_decapitalize(text: str) -> str:
+    """Başlığı cümle içine alır; yalnız ilk harfi küçültür ("PEP" ve özel adlar korunur)."""
+    return turkish_lower(text[:1]) + text[1:]
+
+
 def _summary_sentence(level: RiskLevel, findings: Sequence[RiskFinding], complete: bool) -> str:
     """Seviyeyi tek cümleyle özetler (rapor kapağı ve arayüz başlığı)."""
     leading = next(
@@ -382,7 +475,7 @@ def _summary_sentence(level: RiskLevel, findings: Sequence[RiskFinding], complet
             "Bu, “temiz” anlamına gelmez."
         )
     if leading is not None:
-        base = f"{RISK_LEVEL_LABELS[level]} risk — {leading.title.lower()}."
+        base = f"{RISK_LEVEL_LABELS[level]} risk — {_turkish_decapitalize(leading.title)}."
     else:
         base = "Standart risk — tarama koştu, risk seviyesini yükselten bir bulgu tespit edilmedi."
     if not complete:
@@ -395,6 +488,7 @@ def assess_risk(
     screenings: Sequence[ScreeningView],
     discrepancies: Sequence[DiscrepancyView] = (),
     assessed_at: datetime | None = None,
+    coverage: CoverageView | None = None,
 ) -> RiskAssessment:
     """Kural tabanlı risk özetini üretir (şeffaf, öğrenmesiz — bkz. modül başlığı).
 
@@ -402,9 +496,24 @@ def assess_risk(
     değiştirmez, yalnız dosyayı "tamamlanmadı" olarak işaretler.
     """
     accumulator = _Accumulator()
-    has_success, _failed = _evaluate_screenings(screenings, accumulator)
+    has_success, failed = _evaluate_screenings(screenings, accumulator)
     _evaluate_discrepancies(discrepancies, accumulator)
+    if coverage is not None and has_success:
+        _evaluate_coverage(coverage, assessed_at, accumulator)
 
+    if screenings and not has_success and not failed:
+        accumulator.add(
+            RiskFinding(
+                code=CODE_SCREENING_MISSING,
+                level=None,
+                needs_action=True,
+                title="Tarama henüz sonuç vermedi",
+                rationale=(
+                    "Bu varlık için tarama başlatıldı ama sonuç üreten bir koşu yok. Sonuç "
+                    "gelmeden dosya hakkında bir şey söylenemez."
+                ),
+            )
+        )
     if not screenings:
         accumulator.add(
             RiskFinding(

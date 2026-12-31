@@ -271,12 +271,21 @@ def render_dossier_docx(data: DossierData) -> bytes:
         )
         if not screening.succeeded:
             paragraph = document.add_paragraph()
-            paragraph.add_run("Bu koşu sonuç üretmedi. ").bold = True
+            paragraph.add_run(
+                "Bu koşu kısmi sonuç verdi. " if screening.partial else "Bu koşu sonuç üretmedi. "
+            ).bold = True
             paragraph.add_run(
                 "Başarısız bir tarama “temiz” anlamına gelmez."
                 + (f" Hata: {screening.error}" if screening.error else "")
             )
-            continue
+            if not screening.matches:
+                continue
+        if screening.truncated:
+            document.add_paragraph(
+                "Aday sayısı sınırı aştı, tamamı gösterilemedi: "
+                + ", ".join(screening.truncated)
+                + "."
+            )
         if screening.matches:
             _add_table(
                 document,
@@ -299,6 +308,7 @@ def render_dossier_docx(data: DossierData) -> bytes:
                             for part in (
                                 match.decision_label,
                                 "eşik bandı kararı" if match.decided_automatically else None,
+                                "önceki karar taşındı" if match.carried else None,
                                 f"Gerekçe: {match.review_note}" if match.review_note else None,
                             )
                             if part

@@ -21,14 +21,15 @@ nesnesinden beslenir, böylece PDF ile Word'ün içeriği birbirinden ayrışama
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aegis_core.config import get_settings
 from aegis_core.entities import service as entity_service
 from aegis_core.models import (
     Discrepancy,
@@ -38,9 +39,11 @@ from aegis_core.models import (
     MatchCandidate,
     Relationship,
     Screening,
+    ScreeningStatus,
 )
 from aegis_core.reports import labels
 from aegis_core.reports.risk import (
+    CoverageView,
     DiscrepancyView,
     MatchView,
     RiskAssessment,
@@ -48,6 +51,18 @@ from aegis_core.reports.risk import (
     assess_risk,
 )
 from aegis_core.reports.score import RiskScore
+from aegis_core.screening.decisions import (
+    OUTCOME_FAILED,
+    OUTCOME_TRUNCATED,
+    DecisionBook,
+    SubjectIdentity,
+    candidate_identity,
+    identities_by_key,
+    identity_of,
+    load_decisions,
+    screened_identities,
+    snapshot_identity,
+)
 from aegis_core.screening.thresholds import MatchDecision
 
 # Dosyaya girecek en fazla tarama koşusu (en yeniden eskiye). Bir varlık için onlarca
@@ -119,6 +134,9 @@ class MatchRow:
     match_features: str
     """"Neden eşleşti": skoru oluşturan özellikler (şeffaflık gereği raporda da vardır)."""
 
+    carried: bool = False
+    """Karar bu koşuda verilmedi; aynı aday için daha önce verilmiş insan kararı taşındı."""
+
 
 @dataclass(frozen=True)
 class ScreeningSection:
@@ -136,6 +154,18 @@ class ScreeningSection:
     error: str | None
     dataset_versions: dict[str, Any]
     matches: tuple[MatchRow, ...]
+    unscreened: tuple[str, ...] = ()
+    """Bu koşuda sonuç alınamayan özneler."""
+
+    truncated: tuple[str, ...] = ()
+    subject_count: int = 0
+
+    @property
+    def partial(self) -> bool:
+        """Tamamlanamadı ama bir kısmı sonuç verdi."""
+        return not self.succeeded and (
+            bool(self.matches) or 0 < len(self.unscreened) < self.subject_count
+        )
 
     @property
     def confirmed(self) -> tuple[MatchRow, ...]:
@@ -255,6 +285,7 @@ def _match_row(candidate: MatchCandidate) -> MatchRow:
         decision_label=labels.label(labels.DECISION_LABELS, candidate.decision),
         band_label=labels.label(labels.BAND_LABELS, candidate.band),
         decided_automatically=candidate.decided_automatically,
+        carried=candidate.carried_from_id is not None,
         flagged=candidate.flagged,
         topics=", ".join(str(topic) for topic in topics) or "—",
         datasets=", ".join(str(item) for item in datasets) or "—",
@@ -264,8 +295,9 @@ def _match_row(candidate: MatchCandidate) -> MatchRow:
     )
 
 
-def _match_view(candidate: MatchCandidate) -> MatchView:
+def _match_view(candidate: MatchCandidate, *, extra_topics: Sequence[str] = ()) -> MatchView:
     topics = candidate.topics if isinstance(candidate.topics, list) else []
+    topics = list(dict.fromkeys([*topics, *extra_topics]))
     datasets = candidate.datasets if isinstance(candidate.datasets, list) else []
     return MatchView(
         subject_name=candidate.subject_name,
@@ -280,6 +312,10 @@ def _match_view(candidate: MatchCandidate) -> MatchView:
         source_url=candidate.source_url,
         review_note=candidate.review_note,
     )
+
+
+def _names_with_outcome(screening: Screening, outcome: str) -> tuple[str, ...]:
+    return tuple(str(s["name"]) for s in screening.subjects if s.get("outcome") == outcome)
 
 
 def _duration_label(duration_ms: int | None) -> str:
@@ -345,9 +381,13 @@ def _ownership_label(value: object) -> str:
 
 
 async def _load_screenings(
-    session: AsyncSession, entity_id: uuid.UUID
+    session: AsyncSession, entity_id: uuid.UUID, must_include: Collection[uuid.UUID] = ()
 ) -> list[tuple[Screening, list[MatchCandidate]]]:
     """Varlığın tarama koşularını adaylarıyla yükler (en yeniden eskiye).
+
+    Son ``MAX_SCREENINGS_IN_DOSSIER`` koşuya, geçerli bir **onayın** verildiği daha eski
+    koşular da eklenir: gece izlemesi on günde on koşu üretir, onaylı bir yaptırım bulgusu
+    sırf eskidiği için dosyadan düşemez.
 
     Adaylar ORM ilişkisiyle değil açık sorguyla çekilir (gerekçe:
     ``models.screening.Screening.candidate_count`` docstring'i).
@@ -360,6 +400,15 @@ async def _load_screenings(
             .limit(MAX_SCREENINGS_IN_DOSSIER)
         )
     )
+    missing = set(must_include) - {screening.id for screening in screenings}
+    if missing:
+        screenings += list(
+            await session.scalars(
+                select(Screening)
+                .where(Screening.id.in_(missing))
+                .order_by(Screening.created_at.desc())
+            )
+        )
     loaded: list[tuple[Screening, list[MatchCandidate]]] = []
     for screening in screenings:
         candidates = list(
@@ -371,6 +420,117 @@ async def _load_screenings(
         )
         loaded.append((screening, candidates))
     return loaded
+
+
+type _ScreeningPairs = Sequence[tuple[Screening, Sequence[MatchCandidate]]]
+
+
+def effective_screenings(pairs: _ScreeningPairs, decisions: DecisionBook) -> list[ScreeningView]:
+    """Koşuları risk kurallarının göreceği hâle indirir (en yeniden eskiye).
+
+    Her aday **bir kez** ve son durumuyla sayılır:
+
+    * Onay, hangi koşuda verilmiş olursa olsun daha yeni bir eleme onu kaldırana dek geçerlidir;
+      konu etiketleri kaydın en yeni hâliyle birleştirilir (PEP olarak onaylanan kayda sonradan
+      yaptırım eklenmişse bulgu yaptırımdır).
+    * Bekleyen aday, aynı aday için başka koşuda karar verilmişse bekliyor sayılmaz; öznesi daha
+      yeni bir koşuda tarandıysa ve kayıt artık gelmiyorsa hiç sayılmaz.
+    """
+    newest_topics: dict[tuple[str, str], list[str]] = {}
+    for screening, candidates in pairs:
+        by_key = identities_by_key(screening.subjects)
+        for candidate in candidates:
+            key = (candidate_identity(candidate, by_key).name, candidate.external_id)
+            newest_topics.setdefault(key, [str(t) for t in candidate.topics or ()])
+
+    confirmed: dict[uuid.UUID, list[MatchView]] = {}
+    for item in decisions.confirmed():
+        topics = newest_topics.get((item.identity.name, item.candidate.external_id), [])
+        confirmed.setdefault(item.candidate.screening_id, []).append(
+            _match_view(item.candidate, extra_topics=topics)
+        )
+
+    views: list[ScreeningView] = []
+    covered: list[SubjectIdentity] = []
+    for screening, candidates in pairs:
+        by_key = identities_by_key(screening.subjects)
+        matches = confirmed.pop(screening.id, [])
+        for candidate in candidates:
+            if candidate.decision != MatchDecision.PENDING.value:
+                continue
+            identity = candidate_identity(candidate, by_key)
+            if any(identity.compatible(done) for done in covered):
+                continue
+            previous = decisions.find(identity, candidate.external_id)
+            if previous is not None and previous.applies_to(candidate.topics or ()):
+                continue
+            matches.append(_match_view(candidate))
+        screened = screened_identities(screening)
+        unscreened = [i for i in by_key.values() if i not in screened]
+        views.append(
+            ScreeningView(
+                status=screening.status,
+                completed_at=screening.completed_at,
+                dataset=screening.dataset,
+                matches=tuple(matches),
+                error=screening.error,
+                superseded=bool(unscreened)
+                and all(any(i.compatible(done) for done in covered) for i in unscreened),
+            )
+        )
+        covered += screened
+    return views
+
+
+def coverage_view(
+    pairs: _ScreeningPairs,
+    subjects: Sequence[tuple[SubjectIdentity, str]],
+    *,
+    staleness_hours: int,
+) -> CoverageView:
+    """Dosyanın **bugünkü** öznelerinden hangileri için güvenilir sonuç var."""
+    uncovered: list[str] = []
+    truncated: list[str] = []
+    for identity, name in subjects:
+        for screening, _candidates in pairs:
+            snapshot = next(
+                (
+                    s
+                    for s in screening.subjects
+                    if snapshot_identity(s).compatible(identity)
+                    and snapshot_identity(s) in screened_identities(screening)
+                ),
+                None,
+            )
+            if snapshot is not None:
+                if snapshot.get("outcome") == OUTCOME_TRUNCATED:
+                    truncated.append(name)
+                break
+        else:
+            uncovered.append(name)
+
+    last = next((s for s, _ in pairs if s.status == ScreeningStatus.COMPLETED.value), None)
+    stale: list[str] = []
+    if last is not None and last.completed_at is not None:
+        for name, entry in sorted((last.dataset_versions or {}).items()):
+            exported = _parse_iso(entry.get("last_export_at")) if isinstance(entry, dict) else None
+            if exported is None or last.completed_at - exported > timedelta(hours=staleness_hours):
+                stale.append(name)
+        if not last.dataset_versions:
+            stale.append("sürüm bilgisi kaydedilmemiş")
+    return CoverageView(
+        uncovered=tuple(uncovered),
+        truncated=tuple(truncated),
+        stale_lists=tuple(stale),
+        last_completed_at=last.completed_at if last else None,
+    )
+
+
+def _parse_iso(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
 
 
 async def _load_related_parties(session: AsyncSession, entity: Entity) -> tuple[RelatedParty, ...]:
@@ -414,7 +574,14 @@ async def build_dossier(
     """
     now = generated_at or datetime.now(UTC)
 
-    screening_pairs = await _load_screenings(session, entity.id)
+    decisions = await load_decisions(session, entity.id)
+    screening_pairs = await _load_screenings(
+        session, entity.id, {item.candidate.screening_id for item in decisions.confirmed()}
+    )
+    current_subjects = [
+        (identity_of(item.name, item.id), item.name)
+        for item, _role in await entity_service.screening_subjects_for(session, entity)
+    ]
     discrepancies = await entity_service.list_discrepancies(session, entity_id=entity.id)
     attributes = await entity_service.list_attributes(session, entity.id)
     documents = list(
@@ -445,24 +612,23 @@ async def build_dossier(
                 completed_at=labels.format_datetime(screening.completed_at),
                 duration=_duration_label(screening.duration_ms),
                 error=screening.error,
+                unscreened=_names_with_outcome(screening, OUTCOME_FAILED),
+                truncated=_names_with_outcome(screening, OUTCOME_TRUNCATED),
+                subject_count=len(screening.subjects),
                 dataset_versions=versions,
                 matches=tuple(_match_row(candidate) for candidate in candidates),
             )
         )
 
     risk = assess_risk(
-        screenings=[
-            ScreeningView(
-                status=screening.status,
-                completed_at=screening.completed_at,
-                dataset=screening.dataset,
-                matches=tuple(_match_view(candidate) for candidate in candidates),
-                error=screening.error,
-            )
-            for screening, candidates in screening_pairs
-        ],
+        screenings=effective_screenings(screening_pairs, decisions),
         discrepancies=[_discrepancy_view(item) for item in discrepancies],
         assessed_at=now,
+        coverage=coverage_view(
+            screening_pairs,
+            current_subjects,
+            staleness_hours=get_settings().sanctions_staleness_hours,
+        ),
     )
 
     return DossierData(

@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +21,7 @@ from aegis_core.models import AuditAction, Entity, EntitySchema
 from aegis_core.models.risk_score import RiskScoreSnapshot
 from aegis_core.reports.dossier import DossierData, build_dossier
 from aegis_core.reports.score import RiskScore, UboView, score_risk
+from aegis_core.retention import retention_deadline
 from aegis_core.services import audit as audit_service
 from aegis_core.ubo import service as ubo_service
 
@@ -111,7 +111,7 @@ async def snapshot(
         input_sha256=digest,
         reason=reason,
         created_by_user_id=actor_user_id,
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(row)
     await session.flush()

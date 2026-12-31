@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { CountrySelect } from "@/components/country-select";
 import type { IdentifierWarning, ResolutionResult } from "@/lib/entities";
 
 export function EntityForm() {
@@ -20,13 +21,25 @@ export function EntityForm() {
   const [taxNumber, setTaxNumber] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [address, setAddress] = useState("");
+  const [country, setCountry] = useState("tr");
+  const [conflictId, setConflictId] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
   const [duplicate, setDuplicate] = useState<ResolutionResult | null>(null);
   const [warnings, setWarnings] = useState<IdentifierWarning[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Tür değişince diğer türün numarası gizlenir; gizlenen değer gönderilmez.
+  const identifiers = {
+    tax_number: schemaType === "Company" ? taxNumber.trim() || null : null,
+    national_id: schemaType === "Person" ? nationalId.trim() || null : null,
+  };
+
   async function checkDuplicate() {
-    if (name.trim().length < 3) return;
+    if (name.trim().length < 3) {
+      setDuplicate(null);
+      return;
+    }
     try {
       const res = await fetch("/api/v1/entities/resolve", {
         method: "POST",
@@ -34,8 +47,7 @@ export function EntityForm() {
         body: JSON.stringify({
           name: name.trim(),
           schema_type: schemaType,
-          tax_number: taxNumber.trim() || null,
-          national_id: nationalId.trim() || null,
+          ...identifiers,
         }),
       });
       if (!res.ok) return;
@@ -51,6 +63,7 @@ export function EntityForm() {
     setBusy(true);
     setError(null);
     setWarnings([]);
+    setConflictId(null);
     try {
       const res = await fetch("/api/v1/entities", {
         method: "POST",
@@ -58,34 +71,53 @@ export function EntityForm() {
         body: JSON.stringify({
           name: name.trim(),
           schema_type: schemaType,
-          tax_number: taxNumber.trim() || null,
-          national_id: nationalId.trim() || null,
+          ...identifiers,
           address: address.trim() || null,
-          country: "tr",
+          country: country || null,
         }),
       });
       const payload = (await res.json().catch(() => null)) as
         | {
             entity?: { id: string };
             identifier_warnings?: IdentifierWarning[];
-            error?: { message?: string };
+            error?: { message?: string; details?: { entity_id?: string }[] };
           }
         | null;
-      if (!res.ok) {
+      if (!res.ok || !payload?.entity) {
         setError(payload?.error?.message ?? "Kayıt oluşturulamadı.");
+        setConflictId(payload?.error?.details?.[0]?.entity_id ?? null);
         return;
       }
-      // Uyarı varsa kayıt YAPILDI ama kullanıcı görsün diye önce gösterilir.
-      if (payload?.identifier_warnings?.length) {
+      if (payload.identifier_warnings?.length) {
+        // Kayıt YAPILDI; uyarı okunmadan sayfa değişmez.
         setWarnings(payload.identifier_warnings);
+        setCreated({ id: payload.entity.id, name: name.trim() });
+        router.refresh();
+        return;
       }
-      router.push(`/entities/${payload?.entity?.id}`);
+      router.push(`/entities/${payload.entity.id}`);
       router.refresh();
     } catch {
       setError("Sunucuya ulaşılamadı.");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (created !== null) {
+    return (
+      <div role="status" className="space-y-3 rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+        <p>
+          <strong className="font-semibold">{created.name} kaydedildi.</strong> Kontrol etmeniz gereken noktalar var:
+        </p>
+        {warnings.map((warning) => (
+          <p key={warning.field}>{warning.message}</p>
+        ))}
+        <Link href={`/entities/${created.id}`} className="btn-quiet inline-flex">
+          Kaydı aç
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -100,7 +132,8 @@ export function EntityForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={checkDuplicate}
-            placeholder="Örn. Yıldız İnşaat San. ve Tic. Ltd. Şti."
+            maxLength={512}
+            placeholder={schemaType === "Company" ? "Örn. Yıldız İnşaat San. ve Tic. Ltd. Şti." : undefined}
             className="field"
           />
         </label>
@@ -108,7 +141,10 @@ export function EntityForm() {
           <span className="mb-1 block text-xs font-medium text-muted">Tür</span>
           <select
             value={schemaType}
-            onChange={(e) => setSchemaType(e.target.value as "Company" | "Person")}
+            onChange={(e) => {
+              setSchemaType(e.target.value as "Company" | "Person");
+              setDuplicate(null);
+            }}
             className="field w-auto"
           >
             <option value="Company">Tüzel kişi</option>
@@ -144,6 +180,8 @@ export function EntityForm() {
         </label>
       )}
 
+      <CountrySelect value={country} onChange={setCountry} />
+
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-muted">Adres</span>
         <input
@@ -154,7 +192,7 @@ export function EntityForm() {
       </label>
 
       {duplicate !== null && (
-        <div className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+        <div role="status" className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
           <strong className="font-semibold">Benzer kayıt(lar) bulundu.</strong>
           <ul className="mt-2 space-y-1">
             {duplicate.candidates.map((candidate) => (
@@ -167,22 +205,22 @@ export function EntityForm() {
             ))}
           </ul>
           <p className="mt-2 text-xs">
-            Aynı şirketse mevcut kaydı açın; farklıysa kayda devam edebilirsiniz.
+            {schemaType === "Company" ? "Aynı şirketse" : "Aynı kişiyse"} mevcut kaydı açın; farklıysa kayda devam edebilirsiniz.
           </p>
-        </div>
-      )}
-
-      {warnings.length > 0 && (
-        <div className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-          {warnings.map((warning) => (
-            <p key={warning.field}>{warning.message}</p>
-          ))}
         </div>
       )}
 
       {error !== null && (
         <p role="alert" className="text-sm text-danger">
           {error}
+          {conflictId !== null && (
+            <>
+              {" "}
+              <Link href={`/entities/${conflictId}`} className="underline">
+                Mevcut kaydı aç
+              </Link>
+            </>
+          )}
         </p>
       )}
 

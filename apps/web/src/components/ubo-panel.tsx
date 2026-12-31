@@ -11,6 +11,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { LoadFailed } from "@/components/notices";
+import { formatDateTime } from "@/lib/tarih";
 import type { UboComputation, UboPerson } from "@/lib/ubo";
 import { BASIS_LABELS, NODE_H, NODE_W, STATUS_LABELS, edgeKey, layout } from "@/lib/ubo";
 
@@ -174,10 +176,13 @@ function uboNodeLabel(ubo: UboPerson | undefined): string {
 export function UboPanel({
   entityId,
   computation,
+  failed,
   canWrite,
 }: {
   entityId: string;
   computation: UboComputation | null;
+  /** Kayıtlı hesap okunamadı ("hesap yok"tan ayrı). */
+  failed: boolean;
   canWrite: boolean;
 }) {
   const router = useRouter();
@@ -223,9 +228,8 @@ export function UboPanel({
     }
   }
 
-  const thresholdText = computation
-    ? `%${computation.threshold_percent}${computation.inclusive ? " ve üzeri" : "'ten fazla"}`
-    : "%25'ten fazla";
+  const limit = Number(computation?.threshold_percent ?? 25).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+  const thresholdText = computation?.inclusive ? `%${limit} ve üzeri` : `%${limit} üzeri (tam %${limit} dahil değil)`;
 
   return (
     <section className="space-y-4 panel p-5" aria-labelledby="ubo-baslik">
@@ -257,9 +261,18 @@ export function UboPanel({
         </p>
       )}
 
-      {computation === null ? (
+      {computation?.stale === true && (
+        <p role="status" className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+          Ortaklık kayıtları bu hesaptan sonra değişti; aşağıdaki sonuç güncel değil. Yeniden hesaplayın.
+        </p>
+      )}
+
+      {failed ? (
+        <LoadFailed what="Kayıtlı hesap" />
+      ) : computation === null ? (
         <p className="text-sm text-muted">
-          Henüz hesap yapılmadı. Ortakları pay yüzdesiyle kaydedin (bağlar bölümü), sonra hesaplayın.
+          Henüz hesap yapılmadı. Önce ortakların pay yüzdeleri kayda girmeli: ortaklık yapısı belgesini yükleyip
+          çıkan önerileri onaylayın, sonra hesaplayın.
         </p>
       ) : (
         <>
@@ -268,7 +281,7 @@ export function UboPanel({
               {STATUS_LABELS[computation.status]}
             </span>
             <span className="text-muted">
-              {new Date(computation.created_at).toLocaleString("tr-TR")} · girdi özeti{" "}
+              {formatDateTime(computation.created_at)} · girdi özeti{" "}
               <span className="font-mono">{computation.input_sha256.slice(0, 12)}</span>
             </span>
             {Number(computation.unattributed_percent) > 0 && (

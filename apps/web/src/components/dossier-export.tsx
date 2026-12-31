@@ -6,13 +6,14 @@
 // `report.export` olayı düşer. Bu yüzden salt-okunur denetçiye (auditor) hiç
 // gösterilmez; sayfa ayrıca backend'de de kapılıdır (RBAC).
 //
-// İndirme, imzalı kısa ömürlü URL üzerinden yapılır; dosya API'den akıtılmaz.
+// İndirme aynı-origin API'den yapılır (`/reports/{id}/content`); depo dışarıya kapalıdır.
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ReportDownloadLink } from "@/components/report-download";
+import { FileDownload } from "@/components/file-download";
 import type { Report } from "@/lib/reports";
+import { reportFile } from "@/lib/reports";
 
 export function DossierExport({ entityId }: { entityId: string }) {
   const router = useRouter();
@@ -68,8 +69,10 @@ export function DossierExport({ entityId }: { entityId: string }) {
       </div>
       {ready !== null && (
         <div className="flex items-center gap-3">
-          <p className="text-sm text-success">Rapor üretildi ve saklandı.</p>
-          <ReportDownloadLink reportId={ready.id} />
+          <p role="status" className="text-sm text-success">
+            Rapor üretildi ve saklandı.
+          </p>
+          <FileDownload {...reportFile(ready)} />
         </div>
       )}
       {error !== null && (

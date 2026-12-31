@@ -6,15 +6,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-import {
-  ACCESS_MAX_AGE_SECONDS,
-  API_URL,
-  REFRESH_COOKIE,
-  REFRESH_MAX_AGE_SECONDS,
-  SESSION_COOKIE,
-} from "@/lib/server/backend";
-
-const secure = process.env.NODE_ENV === "production";
+import { API_URL, clearSessionCookies, setAccessCookie, setRefreshCookie } from "@/lib/server/session";
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const credentials: unknown = await request.json().catch(() => null);
@@ -36,11 +28,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       headers,
       body: JSON.stringify(credentials),
       cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
     });
   } catch {
     return NextResponse.json(
-      { error: { code: "internal_error", message: "Kimlik servisine ulaşılamadı." } },
-      { status: 502 },
+      { error: { code: "service_unavailable", message: "Kimlik servisine ulaşılamadı." } },
+      { status: 503 },
     );
   }
   const payload: unknown = await backendResponse.json().catch(() => null);
@@ -61,26 +54,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const response = NextResponse.json({ ok: true });
-  response.cookies.set(SESSION_COOKIE, tokens.access_token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    path: "/",
-    maxAge: ACCESS_MAX_AGE_SECONDS,
-  });
-  response.cookies.set(REFRESH_COOKIE, tokens.refresh_token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    path: "/",
-    maxAge: REFRESH_MAX_AGE_SECONDS,
-  });
+  setAccessCookie(response, tokens.access_token);
+  setRefreshCookie(response, tokens.refresh_token);
   return response;
 }
 
 export async function DELETE(): Promise<NextResponse> {
   const response = NextResponse.json({ ok: true });
-  response.cookies.delete(SESSION_COOKIE);
-  response.cookies.delete(REFRESH_COOKIE);
+  clearSessionCookies(response);
   return response;
 }

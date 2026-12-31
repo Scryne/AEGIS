@@ -94,6 +94,7 @@ export interface AegisDocument {
   source_ref: string | null;
   extraction_status: string;
   extraction_error: string | null;
+  extraction_warnings: string[];
   extraction_engine: string | null;
   page_count: number | null;
   extracted_at: string | null;

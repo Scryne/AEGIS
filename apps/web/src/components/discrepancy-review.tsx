@@ -93,6 +93,8 @@ export function DiscrepancyReview({
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              aria-label={`${attributeLabel(discrepancy.attribute_name)} tutarsızlığı için gerekçe`}
+              maxLength={2000}
               placeholder="Gerekçe (zorunlu)"
               className="field"
             />

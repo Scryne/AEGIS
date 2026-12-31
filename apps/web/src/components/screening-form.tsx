@@ -7,7 +7,9 @@
 // uyarısını görmek üzere detay sayfasına yönlendirilir.
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
+
+import { CountrySelect } from "@/components/country-select";
 
 interface RelatedSubject {
   name: string;
@@ -25,9 +27,12 @@ export function ScreeningForm() {
   const [name, setName] = useState("");
   const [subjectType, setSubjectType] = useState<"company" | "person">("company");
   const [taxNumber, setTaxNumber] = useState("");
+  const [country, setCountry] = useState("tr");
   const [related, setRelated] = useState<RelatedSubject[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const nameId = useId();
 
   function addRelated() {
     setRelated([...related, { name: "", role: "officer" }]);
@@ -47,14 +52,15 @@ export function ScreeningForm() {
     setError(null);
 
     const identifiers: Record<string, string> = {};
-    if (taxNumber.trim()) identifiers.taxNumber = taxNumber.trim();
+    // Vergi no alanı yalnız tüzel kişide görünür; gizlenen değer sorguya karışmaz.
+    if (subjectType === "company" && taxNumber.trim()) identifiers.taxNumber = taxNumber.trim();
 
     const body = {
       subject: {
         name: name.trim(),
         subject_type: subjectType,
         role: "self",
-        country: "tr",
+        country: country || null,
         identifiers,
       },
       related_subjects: related
@@ -63,7 +69,8 @@ export function ScreeningForm() {
           name: item.name.trim(),
           subject_type: "person" as const,
           role: item.role,
-          country: "tr",
+          // Uyruğu sorulmadı: Türkiye varsaymak yabancı kaydın skorunu düşürürdü.
+          country: null,
           identifiers: {},
         })),
     };
@@ -104,7 +111,8 @@ export function ScreeningForm() {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Örn. Yıldız İnşaat San. ve Tic. Ltd. Şti."
+            maxLength={512}
+            placeholder={subjectType === "company" ? "Örn. Yıldız İnşaat San. ve Tic. Ltd. Şti." : undefined}
             className="field"
           />
         </label>
@@ -121,20 +129,24 @@ export function ScreeningForm() {
         </label>
       </div>
 
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-muted">
-          Vergi numarası (isteğe bağlı)
-        </span>
-        <input
-          value={taxNumber}
-          onChange={(e) => setTaxNumber(e.target.value)}
-          inputMode="numeric"
-          className="field font-mono"
-        />
-        <span className="mt-1 block text-xs text-muted">
-          Numara yalnız sorguda kullanılır; kayıtta maskeli saklanır.
-        </span>
-      </label>
+      <CountrySelect value={country} onChange={setCountry} />
+
+      {subjectType === "company" && (
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted">
+            Vergi numarası (isteğe bağlı)
+          </span>
+          <input
+            value={taxNumber}
+            onChange={(e) => setTaxNumber(e.target.value)}
+            inputMode="numeric"
+            className="field font-mono"
+          />
+          <span className="mt-1 block text-xs text-muted">
+            Numara yalnız sorguda kullanılır; kayıtta maskeli saklanır.
+          </span>
+        </label>
+      )}
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -155,9 +167,12 @@ export function ScreeningForm() {
               value={item.name}
               onChange={(e) => updateRelated(index, { name: e.target.value })}
               placeholder="Ad soyad"
+              aria-label={`${index + 1}. kişinin adı soyadı`}
+              id={`${nameId}-${index}`}
               className="flex-1 field w-auto"
             />
             <select
+              aria-label={`${index + 1}. kişinin rolü`}
               value={item.role}
               onChange={(e) =>
                 updateRelated(index, { role: e.target.value as RelatedSubject["role"] })
@@ -174,7 +189,7 @@ export function ScreeningForm() {
               type="button"
               onClick={() => removeRelated(index)}
               className="rounded-md border border-border px-2 text-sm text-muted hover:text-danger"
-              aria-label="Kişiyi kaldır"
+              aria-label={`${index + 1}. kişiyi kaldır`}
             >
               ×
             </button>

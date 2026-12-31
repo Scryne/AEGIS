@@ -53,7 +53,7 @@ export function EntityActions({ entityId, hasLei }: { entityId: string; hasLei: 
       setMessage(
         farklar > 0
           ? `GLEIF kaydı alındı; ${farklar} tutarsızlık bulundu.`
-          : "GLEIF kaydı alındı; beyanla çelişki yok.",
+          : "GLEIF kaydı alındı; karşılaştırılan alanlarda çelişki yok.",
       );
       router.refresh();
     } catch {
@@ -85,7 +85,7 @@ export function EntityActions({ entityId, hasLei }: { entityId: string; hasLei: 
           </button>
         )}
       </div>
-      {message !== null && <p className="text-sm text-success">{message}</p>}
+      {message !== null && <p role="status" className="text-sm text-success">{message}</p>}
       {error !== null && (
         <p role="alert" className="text-sm text-danger">
           {error}

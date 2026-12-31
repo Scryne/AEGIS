@@ -73,6 +73,15 @@ export interface ChainVerification {
   reason: string | null;
 }
 
+/** Raporun indirme adresi, sunucu ad vermezse kullanılacak ad ve düğmenin açıklaması. */
+export function reportFile(report: Report): { href: string; fallbackName: string; label: string } {
+  return {
+    href: `/api/v1/reports/${report.id}/content`,
+    fallbackName: `aegis-rapor-${report.id.slice(0, 8)}.${report.report_format}`,
+    label: `${report.title} (${FORMAT_LABELS[report.report_format] ?? report.report_format}) indir`,
+  };
+}
+
 /** Risk seviyesinin kenarlık/metin sınıfı — renkler tasarım belirteçlerinden (R7). */
 export const RISK_CLASSES: Record<RiskLevel, string> = {
   high: "border-danger/40 bg-danger-soft text-danger",

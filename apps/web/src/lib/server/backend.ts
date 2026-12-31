@@ -2,31 +2,36 @@
 
 import { cookies } from "next/headers";
 
-/** Backend API taban URL'i (yalnızca sunucuda okunur). */
-export const API_URL =
-  process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { API_URL, SESSION_COOKIE } from "@/lib/server/session";
 
-/** Oturum (erişim) token'ının saklandığı httpOnly cookie adı. */
-export const SESSION_COOKIE = "aegis_token";
+export { API_URL, SESSION_COOKIE };
 
-/** Yenileme token'ının saklandığı httpOnly cookie adı. */
-export const REFRESH_COOKIE = "aegis_refresh";
-
-/** Erişim cookie ömrü — backend erişim token'ı ömrüyle hizalı (60 dk). */
-export const ACCESS_MAX_AGE_SECONDS = 60 * 60;
-
-/** Yenileme cookie ömrü — backend yenileme token'ı ömrüyle hizalı (30 gün). */
-export const REFRESH_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+/** Sunucu bileşeninin bir uç için bekleyeceği azami süre. */
+const TIMEOUT_MS = 30_000;
 
 /**
  * Sunucu bileşeninden backend'e kimlikli istek (cookie'deki erişim token'ı ile).
- * Token tarayıcıya hiç açılmaz. 401 durumunda çağıran /login'e yönlendirir.
+ * Token tarayıcıya hiç açılmaz. Backend'e ulaşılamazsa istisna yerine 503 döner: her sayfa
+ * "yüklenemedi" hâlini tek yoldan (`!res.ok`) gösterir.
  */
 export async function serverFetch(path: string): Promise<Response> {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  return fetch(`${API_URL}/api/v1${path}`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-    cache: "no-store",
-  });
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  try {
+    return await fetch(`${API_URL}/api/v1${path}`, {
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    return Response.json(
+      { error: { code: "service_unavailable", message: "Sunucuya ulaşılamadı." } },
+      { status: 503 },
+    );
+  }
+}
+
+/** Yanıt başarılıysa gövdesi, değilse `null` ("yüklenemedi"; boş listeyle karıştırılmaz). */
+export async function serverJson<T>(path: string): Promise<T | null> {
+  const res = await serverFetch(path);
+  return res.ok ? ((await res.json()) as T) : null;
 }

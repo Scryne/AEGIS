@@ -7,7 +7,7 @@
 // referansı olarak görünür.
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const DOC_TYPES = [
   { value: "imza_sirkuleri", label: "İmza sirküleri" },
@@ -26,6 +26,8 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
   const [gazetteUrl, setGazetteUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const isGazette = docType === "ticaret_sicil_gazetesi";
 
@@ -34,6 +36,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
     if (file === null) return;
     setBusy(true);
     setError(null);
+    setDone(null);
 
     const form = new FormData();
     form.append("file", file);
@@ -54,7 +57,16 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
         setError(payload?.error?.message ?? "Belge yüklenemedi.");
         return;
       }
+      setDone(
+        docType === "other"
+          ? `${file.name} yüklendi. Bu türden bilgi çıkarılmaz.`
+          : `${file.name} yüklendi; içindeki bilgiler öneri olarak onayınıza gelecek.`,
+      );
       setFile(null);
+      if (fileRef.current) fileRef.current.value = "";
+      setIssueNumber("");
+      setIssueDate("");
+      setGazetteUrl("");
       router.refresh();
     } catch {
       setError("Sunucuya ulaşılamadı.");
@@ -83,6 +95,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Dosya</span>
           <input
+            ref={fileRef}
             required
             type="file"
             accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt"
@@ -114,6 +127,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-muted">Bağlantı</span>
             <input
+              type="url"
               value={gazetteUrl}
               onChange={(e) => setGazetteUrl(e.target.value)}
               placeholder="https://www.ticaretsicil.gov.tr/..."
@@ -126,6 +140,12 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
       {error !== null && (
         <p role="alert" className="text-sm text-danger">
           {error}
+        </p>
+      )}
+
+      {done !== null && (
+        <p role="status" className="text-sm text-success">
+          {done}
         </p>
       )}
 

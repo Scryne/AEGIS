@@ -2,23 +2,25 @@ import { ArrowRight, ShieldAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { FreshnessNotice, LoadFailed } from "@/components/notices";
 import { StatTile } from "@/components/stat-tile";
 import type { CaseSummary } from "@/lib/cases";
-import { serverFetch } from "@/lib/server/backend";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser, ROLE_LABELS } from "@/lib/server/user";
 import type { Role } from "@/lib/server/user";
 import type { EntityList } from "@/lib/entities";
 import type { AuditEventPage } from "@/lib/reports";
 import { ACTION_LABELS } from "@/lib/reports";
-import type { DatasetFreshness, Screening, ScreeningList } from "@/lib/screening";
+import type { DatasetFreshness, ScreeningList, ScreeningOverview } from "@/lib/screening";
 import { TONE_CLASSES, riskHeadline } from "@/lib/screening";
+import { formatDateTime } from "@/lib/tarih";
 
 export const metadata: Metadata = { title: "Panel" };
 
 // Panel — uyum görevlisinin güne başladığı ekran. Sıra DESIGN.md'deki ilkeyle aynı:
 // önce durum (bayat veri, bekleyen iş), sonra ayrıntı (kuyruk, son taramalar, etkinlik),
-// en son yönetim (ekip, ayarlar). Tüm sayılar mevcut uçlardan türetilir; ayrı bir özet
-// ucu yoktur, bu yüzden liste sınırı (100) aşıldığında sayaçlar "en az" okunmalıdır.
+// en son yönetim (ekip, ayarlar). Sayaçlar /screenings/overview'dan gelir (sayfa sınırı yok).
+// Gelmeyen veri "0" ya da "kuyruk boş" diye okunmaz: her bölüm yüklenemediğini söyler.
 
 interface Member {
   user_id: string;
@@ -34,26 +36,15 @@ interface Setting {
 
 const AUDIT_ROLES: Role[] = ["owner", "compliance_officer", "auditor"];
 
-async function safeJson<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
-}
-
-function needsReview(screening: Screening): boolean {
-  return screening.status === "failed" || screening.summary.pending > 0;
-}
-
 /** Günün tek cümlesi: en acil konu önce. Sonuç vermeyen tarama hiçbir zaman temiz sayılmaz. */
 function statusLine(input: {
   failed: number;
   overdue: number;
   pending: number;
   openCases: number;
+  missing: boolean;
+  canDecide: boolean;
+  canWrite: boolean;
 }): { title: string; detail: string; href: string; action: string; calm: boolean } {
   if (input.overdue > 0) {
     return {
@@ -68,17 +59,26 @@ function statusLine(input: {
     return {
       title: `${input.failed} tarama sonuç vermedi.`,
       detail: "Bu müşteriler için sonuç YOK, temiz değil. Motor erişimi düzelince yeniden taranmalı.",
-      href: "/screenings",
+      href: "/screenings?view=bekleyen",
       action: "Taramaları aç",
       calm: false,
     };
   }
   if (input.pending > 0) {
     return {
-      title: `${input.pending} eşleşme kararınızı bekliyor.`,
-      detail: "Onaylamak ya da gerekçeyle elemek analistin kararıdır; her karar izde kalır.",
-      href: "/screenings",
-      action: "İncelemeye başla",
+      title: `${input.pending} eşleşme ${input.canDecide ? "kararınızı" : "karar"} bekliyor.`,
+      detail: "Onaylama ve gerekçeyle eleme uyum görevlisinin ya da sahibin kararıdır; her karar izde kalır.",
+      href: "/screenings?view=bekleyen",
+      action: input.canDecide ? "İncelemeye başla" : "Eşleşmeleri aç",
+      calm: false,
+    };
+  }
+  if (input.missing) {
+    return {
+      title: "Günün durumu tam okunamadı.",
+      detail: "Bazı sayılar yüklenemedi; bekleyen iş olmadığı anlamına gelmez. Sayfayı yenileyin.",
+      href: "/screenings?view=bekleyen",
+      action: "Taramaları aç",
       calm: false,
     };
   }
@@ -93,16 +93,16 @@ function statusLine(input: {
   }
   return {
     title: "Karar bekleyen konu yok.",
-    detail: "Yeni müşteri için tarama başlatabilirsiniz.",
+    detail: input.canWrite ? "Yeni müşteri için tarama başlatabilirsiniz." : "Geçmiş taramaları inceleyebilirsiniz.",
     href: "/screenings",
-    action: "Tarama başlat",
+    action: input.canWrite ? "Tarama başlat" : "Taramaları aç",
     calm: true,
   };
 }
 
 /** Eşik bandı özeti: alt sınır · eleme · işaretleme; kiracı ayarı yoksa motor varsayılanı. */
-function thresholdSummary(settings: Setting[] | null): string {
-  const raw = (settings?.find((s) => s.key === "screening.thresholds")?.value ?? {}) as Record<string, unknown>;
+function thresholdSummary(settings: Setting[]): string {
+  const raw = (settings.find((s) => s.key === "screening.thresholds")?.value ?? {}) as Record<string, unknown>;
   const band = { candidate_cutoff: 0.5, auto_dismiss_below: 0.65, auto_flag_at: 0.85, ...raw };
   const f = (v: unknown) => (typeof v === "number" ? v.toFixed(2).replace(".", ",") : "—");
   const text = `${f(band.candidate_cutoff)} · ${f(band.auto_dismiss_below)} · ${f(band.auto_flag_at)}`;
@@ -112,33 +112,33 @@ function thresholdSummary(settings: Setting[] | null): string {
 export default async function DashboardPage() {
   const user = await getCurrentUser();
   const canReadAudit = AUDIT_ROLES.includes(user.role);
-  const [screenings, entities, freshness, audit, members, settings, cases] = await Promise.all([
-    safeJson<ScreeningList>("/screenings?limit=100"),
-    safeJson<EntityList>("/entities?limit=1"),
-    safeJson<DatasetFreshness>("/screenings/datasets"),
-    canReadAudit ? safeJson<AuditEventPage>("/audit/events?limit=6") : Promise.resolve(null),
-    safeJson<Member[]>("/members"),
-    safeJson<Setting[]>("/settings"),
-    safeJson<{ summary: CaseSummary }>("/cases?status=open&limit=1"),
+  const [overview, queue, recent, entities, freshness, audit, members, settings, cases] = await Promise.all([
+    serverJson<ScreeningOverview>("/screenings/overview"),
+    serverJson<ScreeningList>("/screenings?needs_action=true&limit=6"),
+    serverJson<ScreeningList>("/screenings?limit=6"),
+    serverJson<EntityList>("/entities?limit=1"),
+    serverJson<DatasetFreshness>("/screenings/datasets"),
+    canReadAudit ? serverJson<AuditEventPage>("/audit/events?limit=6") : Promise.resolve(null),
+    serverJson<Member[]>("/members"),
+    serverJson<Setting[]>("/settings"),
+    serverJson<{ summary: CaseSummary }>("/cases?status=open&limit=1"),
   ]);
   const canWriteSettings = user.role === "owner" || user.role === "compliance_officer";
 
-  const items = screenings?.items ?? [];
-  const pending = items.reduce((sum, s) => sum + s.summary.pending, 0);
-  const confirmed = items.reduce((sum, s) => sum + s.summary.confirmed, 0);
-  const failed = items.filter((s) => s.status === "failed").length;
-  // Acil (yüksek skorlu bekleyen) ve başarısız koşular kuyruğun başına.
-  const queue = items
-    .filter(needsReview)
-    .sort(
-      (a, b) =>
-        Number(b.status === "failed") - Number(a.status === "failed") ||
-        b.summary.flagged_pending - a.summary.flagged_pending ||
-        b.summary.pending - a.summary.pending,
-    );
+  const pending = overview?.pending ?? 0;
+  const confirmed = overview?.confirmed ?? 0;
+  const failed = overview?.failed ?? 0;
   const openCases = cases?.summary.open ?? 0;
   const overdue = cases?.summary.overdue ?? 0;
-  const status = statusLine({ failed, overdue, pending, openCases });
+  const status = statusLine({
+    failed,
+    overdue,
+    pending,
+    openCases,
+    missing: overview === null || cases === null,
+    canDecide: canWriteSettings,
+    canWrite: user.role !== "auditor",
+  });
 
   return (
     <div className="page space-y-6">
@@ -168,18 +168,7 @@ export default async function DashboardPage() {
         </Link>
       </section>
 
-      {freshness?.any_stale === true && (
-        <div
-          role="status"
-          className="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning"
-        >
-          <strong className="font-semibold">Yaptırım verisi güncel değil.</strong>{" "}
-          {freshness.datasets.length === 0
-            ? "Veri kümesi senkronu henüz çalışmadı."
-            : `Bazı listeler ${freshness.staleness_threshold_hours} saatten eski.`}{" "}
-          Bu sürede alınan &ldquo;eşleşme yok&rdquo; sonuçları kesin kabul edilmemelidir.
-        </div>
-      )}
+      <FreshnessNotice freshness={freshness} />
 
       {/* Beş kutucuk: dar ekranda iki sütun, beşincisi tek başına yarım satırda kalmasın diye satırı doldurur. */}
       <section
@@ -188,35 +177,35 @@ export default async function DashboardPage() {
       >
         <StatTile
           label="İnceleme bekleyen"
-          value={pending}
-          hint={pending > 0 ? `${queue.length} taramada` : "Kuyruk boş"}
+          value={overview === null ? "—" : pending}
+          hint={overview === null ? "Yüklenemedi" : pending > 0 ? "Karar verilmemiş eşleşme" : "Bekleyen eşleşme yok"}
           tone={pending > 0 ? "warning" : "neutral"}
-          href="/screenings"
+          href="/screenings?view=bekleyen"
         />
         <StatTile
           label="Onaylanmış eşleşme"
-          value={confirmed}
-          hint="Analistin doğruladığı"
+          value={overview === null ? "—" : confirmed}
+          hint={overview === null ? "Yüklenemedi" : "İnsan kararıyla"}
           tone={confirmed > 0 ? "danger" : "neutral"}
           href="/screenings"
         />
         <StatTile
           label="Açık vaka"
           value={cases === null ? "—" : openCases}
-          hint={overdue > 0 ? `${overdue} tanesinin süresi geçti` : "Süresi geçen yok"}
+          hint={cases === null ? "Yüklenemedi" : overdue > 0 ? `${overdue} tanesinin süresi geçti` : "Süresi geçen yok"}
           tone={overdue > 0 ? "danger" : "neutral"}
           href="/cases"
         />
         <StatTile
           label="Kayıtlı varlık"
           value={entities?.total ?? "—"}
-          hint="Şirket ve kişi"
+          hint={entities === null ? "Yüklenemedi" : "Şirket ve kişi"}
           href="/entities"
         />
         <StatTile
           label="Tarama"
-          value={screenings?.total ?? "—"}
-          hint={failed > 0 ? `${failed} tanesi yapılamadı` : "Tümü tamamlandı"}
+          value={overview?.total ?? "—"}
+          hint={overview === null ? "Yüklenemedi" : failed > 0 ? `${failed} tanesi sonuç vermedi` : "Sonuçsuz kalan yok"}
           tone={failed > 0 ? "danger" : "neutral"}
           href="/screenings"
         />
@@ -227,9 +216,13 @@ export default async function DashboardPage() {
           <section className="panel">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <h2 className="eyebrow">İnceleme kuyruğu</h2>
-              <span className="font-mono text-xs text-muted">{queue.length}</span>
+              <span className="font-mono text-xs text-muted">{queue?.total ?? "—"}</span>
             </div>
-            {queue.length === 0 ? (
+            {queue === null ? (
+              <div className="px-5 py-4">
+                <LoadFailed what="İnceleme kuyruğu" />
+              </div>
+            ) : queue.items.length === 0 ? (
               <p className="px-5 py-4 text-sm text-muted">
                 Karar bekleyen eşleşme yok. Yeni bir müşteri için{" "}
                 <Link href="/screenings" className="text-primary underline underline-offset-2">
@@ -239,7 +232,7 @@ export default async function DashboardPage() {
               </p>
             ) : (
               <ul className="divide-y divide-border">
-                {queue.slice(0, 6).map((screening) => {
+                {queue.items.map((screening) => {
                   const headline = riskHeadline(screening);
                   return (
                     <li key={screening.id}>
@@ -247,7 +240,7 @@ export default async function DashboardPage() {
                         <div className={`rail rail-${headline.tone}`}>
                           <div className="truncate text-sm font-medium text-fg">{screening.subject_name}</div>
                           <div className="mt-0.5 text-xs text-muted">
-                            {headline.text} · <span className="font-mono">{formatDate(screening.created_at)}</span>
+                            {headline.text} · <span className="font-mono">{formatDateTime(screening.created_at)}</span>
                           </div>
                         </div>
                       </Link>
@@ -258,7 +251,7 @@ export default async function DashboardPage() {
             )}
           </section>
 
-          {audit !== null && (
+          {canReadAudit && (
             <section className="panel">
               <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
                 <h2 className="eyebrow">Son etkinlik</h2>
@@ -266,7 +259,11 @@ export default async function DashboardPage() {
                   Denetim izinin tamamı
                 </Link>
               </div>
-              {audit.items.length === 0 ? (
+              {audit === null ? (
+                <div className="px-5 py-4">
+                  <LoadFailed what="Son etkinlik" />
+                </div>
+              ) : audit.items.length === 0 ? (
                 <p className="px-5 py-4 text-sm text-muted">Henüz kayıtlı eylem yok.</p>
               ) : (
                 <ul className="divide-y divide-border">
@@ -278,7 +275,7 @@ export default async function DashboardPage() {
                           <span className="text-muted"> · {event.actor_label}</span>
                         )}
                       </span>
-                      <span className="shrink-0 font-mono text-xs text-muted">{formatDate(event.occurred_at)}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted">{formatDateTime(event.occurred_at)}</span>
                     </li>
                   ))}
                 </ul>
@@ -292,11 +289,15 @@ export default async function DashboardPage() {
             <div className="border-b border-border px-5 py-3.5">
               <h2 className="eyebrow">Son taramalar</h2>
             </div>
-            {items.length === 0 ? (
+            {recent === null ? (
+              <div className="px-5 py-4">
+                <LoadFailed what="Son taramalar" />
+              </div>
+            ) : recent.items.length === 0 ? (
               <p className="px-5 py-4 text-sm text-muted">Henüz tarama yapılmadı.</p>
             ) : (
               <ul className="divide-y divide-border">
-                {items.slice(0, 6).map((screening) => {
+                {recent.items.map((screening) => {
                   const headline = riskHeadline(screening);
                   return (
                     <li key={screening.id}>
@@ -317,6 +318,7 @@ export default async function DashboardPage() {
 
           <section className="panel p-5">
             <h2 className="eyebrow mb-3">Ekip</h2>
+            {members === null && <LoadFailed what="Ekip" />}
             <ul className="divide-y divide-border">
               {(members ?? []).map((m) => (
                 <li key={m.user_id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -337,12 +339,16 @@ export default async function DashboardPage() {
             <dl className="space-y-2 text-sm">
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="text-muted">Tarama eşik bandı</dt>
-                <dd className="font-mono text-xs text-fg tabular-nums">{thresholdSummary(settings)}</dd>
+                <dd className="font-mono text-xs text-fg tabular-nums">{settings === null ? "Yüklenemedi" : thresholdSummary(settings)}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="text-muted">Olumsuz haber (beta)</dt>
                 <dd className="text-fg">
-                  {settings?.find((s) => s.key === "adverse_media_beta")?.value?.enabled === true ? "Açık" : "Kapalı"}
+                  {settings === null
+                    ? "Yüklenemedi"
+                    : settings.find((s) => s.key === "adverse_media_beta")?.value?.enabled === true
+                      ? "Açık"
+                      : "Kapalı"}
                 </dd>
               </div>
             </dl>

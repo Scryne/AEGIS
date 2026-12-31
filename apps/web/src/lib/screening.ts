@@ -28,6 +28,8 @@ export interface MatchCandidate {
   source_url: string | null;
   review_note: string | null;
   reviewed_at: string | null;
+  /** Doluysa karar bu koşuda verilmedi; önceki insan kararı taşındı (ADR-0020). */
+  carried_from_id: string | null;
 }
 
 export interface ScreeningSummary {
@@ -51,6 +53,9 @@ export interface SubjectSnapshot {
   role: string;
   country: string | null;
   identifiers: Record<string, string>;
+  /** Öznenin bu koşudaki sonucu; koşu bitmeden (ve eski kayıtlarda) yoktur. */
+  outcome?: "ok" | "failed" | "truncated";
+  outcome_reason?: string | null;
 }
 
 export interface Screening {
@@ -81,6 +86,15 @@ export interface ScreeningDetail extends Screening {
 export interface ScreeningList {
   total: number;
   items: Screening[];
+}
+
+/** Panel sayaçları: sayfa sınırına takılmaz, yerini yenisine bırakan koşuyu saymaz. */
+export interface ScreeningOverview {
+  total: number;
+  failed: number;
+  pending: number;
+  confirmed: number;
+  queue_total: number;
 }
 
 export interface DatasetState {
@@ -120,11 +134,17 @@ export const BAND_LABELS: Record<MatchBand, string> = {
 };
 
 export const ROLE_LABELS: Record<string, string> = {
-  self: "Şirketin kendisi",
+  self: "Taranan şirket",
   officer: "Yönetici",
   ubo: "Gerçek faydalanıcı",
   shareholder: "Ortak",
 };
+
+/** Öznenin taramadaki rolü; ana özne gerçek kişi olabilir. */
+export function roleLabel(role: string, isPerson: boolean): string {
+  if (role === "self" && isPerson) return "Taranan kişi";
+  return ROLE_LABELS[role] ?? role;
+}
 
 /** FtM şema türünün Türkçesi (yente adayı ve taranan özne). */
 export const SCHEMA_LABELS: Record<string, string> = {
@@ -183,14 +203,41 @@ export function formatScore(value: number): string {
   return value.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/**
+ * FtM konu etiketleri (OpenSanctions). "Yaptırım" ve "PEP" sayımı sunucudaki
+ * `screening/topics.py` ile aynı ayrımı izler: `asset.frozen` yaptırımdır, `role.rca` ve
+ * `poi` PEP değildir.
+ */
+const TOPIC_LABELS: Record<string, string> = {
+  sanction: "Yaptırım",
+  "sanction.linked": "Yaptırımlıyla bağlantılı",
+  "sanction.counter": "Karşı yaptırım",
+  "asset.frozen": "Malvarlığı dondurma",
+  "role.rca": "PEP yakını ya da ilişkilisi",
+  "role.oligarch": "Oligark",
+  poi: "İlgili kişi",
+  debarment: "İhaleden men",
+  wanted: "Aranan",
+  "corp.disqual": "Yöneticilikten men",
+  "export.control": "İhracat kontrolü",
+  "export.risk": "İhracat riski",
+  "reg.action": "Düzenleyici yaptırımı",
+  "reg.warn": "Düzenleyici uyarısı",
+};
+
 /** FtM konu etiketlerini okunur Türkçeye çevirir (bilinmeyen etiket olduğu gibi kalır). */
 export function topicLabel(topic: string): string {
+  const exact = TOPIC_LABELS[topic];
+  if (exact !== undefined) return exact;
   if (topic.startsWith("sanction")) return "Yaptırım";
   if (topic.startsWith("role.pep")) return "Siyasi nüfuz (PEP)";
   if (topic.startsWith("crime")) return "Suç kaydı";
-  if (topic === "debarment") return "İhaleden men";
-  if (topic === "wanted") return "Arananlar";
   return topic;
+}
+
+/** Koşu yarıda mı kaldı: bazı özneler tarandı, bazıları taranamadı. */
+export function isPartial(screening: Pick<Screening, "status" | "subjects">): boolean {
+  return screening.status === "failed" && screening.subjects.some((s) => s.outcome === "ok" || s.outcome === "truncated");
 }
 
 /**
@@ -199,30 +246,69 @@ export function topicLabel(topic: string): string {
  * `failed` durumu ASLA "temiz" sayılmaz: motor erişilemediğinde aday bulunmaması,
  * yaptırım olmadığı anlamına gelmez — bu ayrım ürünün en kritik mesajıdır.
  */
-export function riskHeadline(screening: Screening): {
+export function riskHeadline(screening: Pick<Screening, "status" | "subjects" | "summary">): {
   tone: "danger" | "warning" | "success" | "neutral";
   text: string;
 } {
+  const { summary } = screening;
   if (screening.status === "failed") {
-    return { tone: "danger", text: "Tarama yapılamadı — sonuç YOK (temiz değil)" };
+    if (!isPartial(screening)) return { tone: "danger", text: "Tarama yapılamadı — sonuç YOK (temiz değil)" };
+    const found =
+      summary.confirmed > 0
+        ? "onaylanmış eşleşme var"
+        : summary.pending > 0
+          ? `${summary.pending} eşleşme inceleme bekliyor`
+          : "taranamayan özneler için sonuç YOK (temiz değil)";
+    return { tone: "danger", text: `Tarama yarım kaldı — ${found}` };
   }
   if (screening.status === "queued" || screening.status === "running") {
-    return { tone: "neutral", text: "Tarama sürüyor" };
+    return { tone: "neutral", text: "Tarama sürüyor — sonuç henüz yok" };
   }
-  if (screening.summary.confirmed > 0) {
-    return { tone: "danger", text: "Onaylanmış eşleşme var" };
+  if (summary.confirmed > 0) {
+    return {
+      tone: "danger",
+      text:
+        summary.pending > 0
+          ? `Onaylanmış eşleşme var; ${summary.pending} eşleşme daha inceleme bekliyor`
+          : "Onaylanmış eşleşme var",
+    };
   }
   // Elenmiş/onaylanmış yüksek skorlu aday artık "acil" değildir: yalnız bekleyenler.
-  if (screening.summary.flagged_pending > 0) {
+  if (summary.flagged_pending > 0) {
     return { tone: "danger", text: "Yüksek skorlu eşleşme — acil inceleme" };
   }
-  if (screening.summary.pending > 0) {
-    return { tone: "warning", text: `${screening.summary.pending} eşleşme inceleme bekliyor` };
+  if (summary.pending > 0) {
+    return { tone: "warning", text: `${summary.pending} eşleşme inceleme bekliyor` };
   }
-  if (screening.summary.total > 0 && screening.summary.dismissed === screening.summary.total) {
-    return { tone: "success", text: "Tüm adaylar gerekçeyle elendi" };
+  if (screening.subjects.some((s) => s.outcome === "truncated")) {
+    return { tone: "warning", text: "Aday listesi kesildi — tamamı görülmeden temiz sayılmaz" };
+  }
+  if (summary.total > 0) {
+    return { tone: "success", text: "Tüm adaylar gerekçesiyle elendi" };
   }
   return { tone: "success", text: "Eşik üstü eşleşme bulunamadı" };
+}
+
+const MASAK_DATASET = "masak_dondurma";
+
+/** Liste tazeliğindeki sorunlar, birer cümle. Boş dizi = bütün listeler güncel. */
+export function freshnessIssues(freshness: DatasetFreshness | null): string[] {
+  if (freshness === null) return ["Listelerin durumu okunamadı; ne kadar güncel oldukları bilinmiyor."];
+  if (freshness.datasets.length === 0) return ["Liste senkronu henüz çalışmadı."];
+  const issues: string[] = [];
+  const title = (d: DatasetState) => d.title ?? d.name;
+  const old = freshness.datasets.filter((d) => d.stale && d.age_hours !== null);
+  if (old.length > 0) {
+    const names = old.map((d) => `${title(d)} (${Math.floor(d.age_hours ?? 0)} saat)`).join(", ");
+    issues.push(`${freshness.staleness_threshold_hours} saatten eski: ${names}.`);
+  }
+  const unknown = freshness.datasets.filter((d) => d.age_hours === null);
+  if (unknown.length > 0) issues.push(`Yüklenme tarihi bilinmiyor: ${unknown.map(title).join(", ")}.`);
+  if (!freshness.datasets.some((d) => d.name === MASAK_DATASET)) {
+    issues.push("MASAK malvarlığı dondurma listesi yüklü değil; taramalar bu listeyi kapsamıyor.");
+  }
+  if (issues.length === 0 && freshness.any_stale) issues.push("Bazı listeler güncel değil.");
+  return issues;
 }
 
 export const TONE_CLASSES: Record<string, string> = {

@@ -3,8 +3,8 @@
 // Çıkarım önerisi incelemesi — kabul et / reddet.
 //
 // Revizyon R2: belgeden çıkan hiçbir şey onaysız kütüğe girmez. Kullanıcı kanıt metnini
-// görerek karar verir. Kişi önerisinde kütükte birden çok benzer kayıt varsa backend 409
-// döner ve adayları listeler; kullanıcı hangisine bağlanacağını seçer.
+// görerek karar verir. Kişi önerisinde kütükte benzer ad varsa backend 409 döner ve adayları
+// listeler; aynı kişi olup olmadığına kullanıcı karar verir: birine bağlar ya da yeni kayıt açar.
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -37,14 +37,17 @@ function describe(proposal: ExtractionProposal): string {
   return `${person}${tckn}${role}`;
 }
 
-export function ProposalReview({ proposal }: { proposal: ExtractionProposal }) {
+export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionProposal; canWrite: boolean }) {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
 
-  async function decide(decision: "accepted" | "rejected", linkEntityId?: string) {
+  async function decide(
+    decision: "accepted" | "rejected",
+    person: { linkEntityId?: string; createNew?: boolean } = {},
+  ) {
     setBusy(true);
     setError(null);
     try {
@@ -56,22 +59,19 @@ export function ProposalReview({ proposal }: { proposal: ExtractionProposal }) {
           body: JSON.stringify({
             decision,
             note: note.trim() || null,
-            link_entity_id: linkEntityId ?? null,
+            link_entity_id: person.linkEntityId ?? null,
+            create_new: person.createNew ?? false,
           }),
         },
       );
-      if (res.status === 409) {
-        const payload = (await res.json().catch(() => null)) as {
-          error?: { details?: Candidate[] };
-        } | null;
-        setCandidates(payload?.error?.details ?? []);
-        setError("Bu kişi kütükte birden çok kayda benziyor; hangisine bağlanacağını seçin.");
-        return;
-      }
       if (!res.ok) {
         const payload = (await res.json().catch(() => null)) as {
-          error?: { message?: string };
+          error?: { message?: string; details?: Partial<Candidate>[] | null };
         } | null;
+        // 409'un başka nedenleri de var (karar verilmiş öneri, kimlik no çakışması): aday
+        // listesi yalnız sunucu gerçekten aday verdiyse gösterilir.
+        const found = (payload?.error?.details ?? []).filter((c): c is Candidate => Boolean(c.entity_id && c.name));
+        setCandidates(res.status === 409 && found.length > 0 ? found : null);
         setError(payload?.error?.message ?? "Karar kaydedilemedi.");
         return;
       }
@@ -135,21 +135,33 @@ export function ProposalReview({ proposal }: { proposal: ExtractionProposal }) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => decide("accepted", candidate.entity_id)}
+                onClick={() => decide("accepted", { linkEntityId: candidate.entity_id })}
                 className="rounded border border-border px-2 py-0.5 text-xs text-fg"
               >
                 Buna bağla
               </button>
             </li>
           ))}
+          <li>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => decide("accepted", { createNew: true })}
+              className="rounded border border-border px-2 py-0.5 text-xs text-fg"
+            >
+              {candidates.length === 1 ? "Bu kişi değil, yeni kayıt aç" : "Hiçbiri değil, yeni kayıt aç"}
+            </button>
+          </li>
         </ul>
       )}
 
-      {!decided && (
+      {!decided && canWrite && (
         <div className="mt-3 space-y-2 border-t border-border pt-3">
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
+            aria-label={`Karar notu: ${describe(proposal)}`}
+            maxLength={2000}
             placeholder="Karar notu (isteğe bağlı)"
             className="field"
           />

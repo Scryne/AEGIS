@@ -3,20 +3,23 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AutoRefresh } from "@/components/auto-refresh";
 import { MatchReview } from "@/components/match-review";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
-import type { MatchCandidate, ScreeningDetail } from "@/lib/screening";
+import { formatDateOnly, formatTimestamp } from "@/lib/tarih";
+import type { MatchCandidate, ScreeningDetail, SubjectSnapshot } from "@/lib/screening";
 import {
   BAND_LABELS,
   DECISION_LABELS,
-  ROLE_LABELS,
   STATUS_LABELS,
   TONE_CLASSES,
   featureLabel,
   formatScore,
   formatThresholds,
+  isPartial,
   riskHeadline,
+  roleLabel,
   schemaLabel,
   topicLabel,
 } from "@/lib/screening";
@@ -25,8 +28,44 @@ export const metadata = { title: "Tarama sonucu" };
 
 export const dynamic = "force-dynamic";
 
-function formatDate(value: string | null): string {
-  return value === null ? "—" : new Date(value).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
+/** Koşunun neden sonuç vermediği; hepsi mi yoksa bazı özneler mi taranamadı ayrı söylenir. */
+function FailureText({ screening }: { screening: ScreeningDetail }) {
+  const reason = (screening.error ?? "Neden kaydedilmemiş").replace(/[.\s]*$/, ".");
+  if (isPartial(screening)) {
+    return (
+      <p className="mt-1 text-xs">
+        {reason} Taranamayan özneler için sonuç YOKTUR; aşağıda işaretlidir. Dosya yeniden taranmadan
+        tamamlanmış sayılmaz.
+      </p>
+    );
+  }
+  return (
+    <p className="mt-1 text-xs">
+      {reason} Bu kayıt bir tarama sonucu DEĞİLDİR; hiçbir liste kontrol edilemedi. Taramayı yeniden başlatın.
+    </p>
+  );
+}
+
+function SubjectOutcome({ subject }: { subject: SubjectSnapshot }) {
+  if (subject.outcome === "failed") {
+    return <p className="mt-0.5 text-xs text-danger">Taranamadı: {subject.outcome_reason ?? "neden kaydedilmemiş"}</p>;
+  }
+  if (subject.outcome === "truncated") {
+    return <p className="mt-0.5 text-xs text-warning">Liste kesildi: {subject.outcome_reason ?? "tamamı gösterilemedi"}</p>;
+  }
+  return null;
+}
+
+/** Koşudaki listelerin sürümü ve yayın tarihi. */
+function datasetVersions(versions: ScreeningDetail["dataset_versions"]): string {
+  return (
+    Object.entries(versions)
+      .map(([name, info]) => {
+        const day = info.last_export_at ? formatDateOnly(info.last_export_at.slice(0, 10)) : "tarihi bilinmiyor";
+        return `${name}@${info.version ?? "?"} (${day})`;
+      })
+      .join(", ") || "kayıtlı sürüm yok"
+  );
 }
 
 /** Skor ekseni: adayın skoru, eleme ve işaretleme sınırlarıyla birlikte (gerekçenin görsel özeti). */
@@ -51,11 +90,13 @@ function CandidateCard({
   screeningId,
   canDecide,
   thresholds,
+  isPerson,
 }: {
   candidate: MatchCandidate;
   screeningId: string;
   canDecide: boolean;
   thresholds: Record<string, number>;
+  isPerson: boolean;
 }) {
   const features = Object.entries(candidate.features).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   const urgent = candidate.decision === "confirmed" || (candidate.decision === "pending" && candidate.flagged);
@@ -72,7 +113,7 @@ function CandidateCard({
         <div className="min-w-0">
           <div className="text-sm font-semibold text-fg">{candidate.caption}</div>
           <div className="mt-0.5 text-xs text-muted">
-            {ROLE_LABELS[candidate.subject_role] ?? candidate.subject_role}: {candidate.subject_name} ·{" "}
+            {roleLabel(candidate.subject_role, isPerson)}: {candidate.subject_name} ·{" "}
             {schemaLabel(candidate.schema_type)}
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1">
@@ -141,6 +182,11 @@ function CandidateCard({
           {candidate.decided_automatically && " (eşik bandı tarafından otomatik)"}
         </p>
       )}
+      {candidate.carried_from_id !== null && (
+        <p className="mt-1 text-xs text-muted">
+          Bu karar önceki taramada verildi ve aynı kişi ile aynı liste kaydı için buraya taşındı.
+        </p>
+      )}
 
       {canDecide &&
         (candidate.decision === "pending" ? (
@@ -175,19 +221,22 @@ export default async function ScreeningDetailPage({
   // Karar yetkisi: analist dosyayı hazırlar, kararı uyumdan sorumlu rol verir.
   const canDecide = user.role === "owner" || user.role === "compliance_officer";
   const headline = riskHeadline(screening);
+  const inProgress = screening.status === "queued" || screening.status === "running";
+  const personKeys = new Set(screening.subjects.filter((s) => s.type === "person").map((s) => s.key));
   const pending = screening.candidates.filter((c) => c.decision === "pending");
   const decided = screening.candidates.filter((c) => c.decision !== "pending");
   const confirmed = screening.candidates.filter((c) => c.decision === "confirmed");
 
   return (
     <div className="page space-y-6">
+      <AutoRefresh active={inProgress} />
       <div>
         <Link href="/screenings" className="back-link">
           ← Taramalar
         </Link>
         <h1 className="page-title mt-1">{screening.subject_name}</h1>
         <p className="text-sm text-muted">
-          {formatDate(screening.created_at)} · {STATUS_LABELS[screening.status]}
+          {formatTimestamp(screening.created_at)} · {isPartial(screening) ? "Yarım kaldı" : STATUS_LABELS[screening.status]}
           {screening.duration_ms !== null && ` · ${(screening.duration_ms / 1000).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sn`}
         </p>
       </div>
@@ -211,11 +260,10 @@ export default async function ScreeningDetailPage({
             </Link>
           )}
         </div>
-        {screening.status === "failed" && (
-          <p className="mt-1 text-xs">
-            Motor hatası: {screening.error}. Bu kayıt bir tarama sonucu DEĞİLDİR; veri
-            kümesine erişilemediği için hiçbir liste kontrol edilememiştir. Lütfen tekrar
-            deneyin.
+        {screening.status === "failed" && <FailureText screening={screening} />}
+        {inProgress && (
+          <p role="status" className="mt-1 text-xs">
+            Arka planda çalışıyor; sayfa kendiliğinden yenilenir. Bitene kadar bu dosya için sonuç yoktur.
           </p>
         )}
       </div>
@@ -244,13 +292,14 @@ export default async function ScreeningDetailPage({
               <div className="flex justify-between gap-3">
                 <span className="text-fg">{subject.name}</span>
                 <span className="text-xs text-muted">
-                  {ROLE_LABELS[subject.role] ?? subject.role}
+                  {roleLabel(subject.role, subject.type === "person")}
                 </span>
               </div>
               <div className="font-mono text-xs text-muted">
                 {subject.normalized}
                 {subject.stripped.length > 0 && ` (atılan ek: ${subject.stripped.join(", ")})`}
               </div>
+              <SubjectOutcome subject={subject} />
             </li>
           ))}
         </ul>
@@ -269,6 +318,7 @@ export default async function ScreeningDetailPage({
                 screeningId={screening.id}
                 canDecide={canDecide}
                 thresholds={screening.thresholds}
+                isPerson={personKeys.has(candidate.subject_key)}
               />
             ))}
           </ul>
@@ -290,6 +340,7 @@ export default async function ScreeningDetailPage({
                 screeningId={screening.id}
                 canDecide={canDecide}
                 thresholds={screening.thresholds}
+                isPerson={personKeys.has(candidate.subject_key)}
               />
             ))}
           </ul>
@@ -314,9 +365,7 @@ export default async function ScreeningDetailPage({
           <div>
             <dt className="inline font-medium">Liste sürümleri: </dt>
             <dd className="inline font-mono break-all">
-              {Object.entries(screening.dataset_versions)
-                .map(([name, info]) => `${name}@${info.version ?? "?"}`)
-                .join(", ") || "kayıtlı sürüm yok"}
+              {datasetVersions(screening.dataset_versions)}
             </dd>
           </div>
         </dl>

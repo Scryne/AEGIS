@@ -2,32 +2,41 @@
 
 import Link from "next/link";
 
+import { FreshnessNotice, LoadFailed, Pager, parseOffset } from "@/components/notices";
 import { ScreeningForm } from "@/components/screening-form";
-import { serverFetch } from "@/lib/server/backend";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { formatDateTime } from "@/lib/tarih";
 import type { DatasetFreshness, ScreeningList } from "@/lib/screening";
-import { STATUS_LABELS, TONE_CLASSES, riskHeadline } from "@/lib/screening";
+import { STATUS_LABELS, TONE_CLASSES, isPartial, riskHeadline } from "@/lib/screening";
 
 export const metadata = { title: "Taramalar" };
 
 export const dynamic = "force-dynamic";
 
-async function safeJson<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
+const PAGE_SIZE = 50;
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
-}
-
-export default async function ScreeningsPage() {
+export default async function ScreeningsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string; offset?: string }>;
+}) {
+  const params = await searchParams;
   const user = await getCurrentUser();
+  const onlyQueue = params.view === "bekleyen";
+  const offset = parseOffset(params.offset);
+  const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+  if (onlyQueue) query.set("needs_action", "true");
   const [list, freshness] = await Promise.all([
-    safeJson<ScreeningList>("/screenings"),
-    safeJson<DatasetFreshness>("/screenings/datasets"),
+    serverJson<ScreeningList>(`/screenings?${query}`),
+    serverJson<DatasetFreshness>("/screenings/datasets"),
   ]);
+  const hrefFor = (next: number) => {
+    const target = new URLSearchParams();
+    if (onlyQueue) target.set("view", "bekleyen");
+    if (next > 0) target.set("offset", String(next));
+    return target.size > 0 ? `/screenings?${target}` : "/screenings";
+  };
   const canRun = user.role !== "auditor";
 
   return (
@@ -41,15 +50,7 @@ export default async function ScreeningsPage() {
 
       {/* Bayat veriyle yapılan tarama "temiz" görünür ama güvenilmezdir — uyarı
           sonuçlardan ÖNCE gösterilir. */}
-      {freshness?.any_stale === true && (
-        <div className="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
-          <strong className="font-semibold">Yaptırım verisi güncel değil.</strong>{" "}
-          {freshness.datasets.length === 0
-            ? "Veri kümesi senkronu henüz çalışmadı."
-            : `Bazı listeler ${freshness.staleness_threshold_hours} saatten eski.`}{" "}
-          Bu durumda "eşleşme yok" sonucu kesin kabul edilmemelidir.
-        </div>
-      )}
+      <FreshnessNotice freshness={freshness} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {canRun && (
@@ -63,10 +64,22 @@ export default async function ScreeningsPage() {
 
       <section className="panel p-5">
         <h2 className="mb-3 eyebrow">
-          Geçmiş taramalar {list !== null && `(${list.total})`}
+          {onlyQueue ? "İş bekleyen taramalar" : "Geçmiş taramalar"} {list !== null && `(${list.total})`}
         </h2>
-        {list === null || list.items.length === 0 ? (
-          <p className="text-sm text-muted">Henüz tarama yapılmadı.</p>
+        {onlyQueue && (
+          <p className="mb-3 text-xs text-muted">
+            Sonuç vermeyen ya da kararı bekleyen taramalar, en acil üstte.{" "}
+            <Link href="/screenings" className="text-primary underline underline-offset-2">
+              Tüm taramaları göster
+            </Link>
+          </p>
+        )}
+        {list === null ? (
+          <LoadFailed what="Taramalar" />
+        ) : list.items.length === 0 ? (
+          <p className="text-sm text-muted">
+            {onlyQueue ? "Karar bekleyen tarama yok." : offset > 0 ? "Bu sayfada tarama yok." : "Henüz tarama yapılmadı."}
+          </p>
         ) : (
           <ul className="divide-y divide-border">
             {list.items.map((screening) => {
@@ -78,8 +91,8 @@ export default async function ScreeningsPage() {
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-fg">{screening.subject_name}</div>
                         <div className="mt-0.5 text-xs text-muted">
-                          {formatDate(screening.created_at)} · {screening.subjects.length} özne ·{" "}
-                          {STATUS_LABELS[screening.status]}
+                          {formatDateTime(screening.created_at)} · {screening.subjects.length} özne ·{" "}
+                          {isPartial(screening) ? "Yarım kaldı" : STATUS_LABELS[screening.status]}
                         </div>
                       </div>
                       <span
@@ -93,6 +106,9 @@ export default async function ScreeningsPage() {
               );
             })}
           </ul>
+        )}
+        {list !== null && (
+          <Pager offset={offset} shown={list.items.length} total={list.total} pageSize={PAGE_SIZE} hrefFor={hrefFor} />
         )}
       </section>
       </div>

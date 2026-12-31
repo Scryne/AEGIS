@@ -69,6 +69,7 @@ export function MatchReview({
         id={noteId}
         value={note}
         onChange={(e) => setNote(e.target.value)}
+        maxLength={2000}
         placeholder={
           decided ? "Değişiklik gerekçesi (eleme için zorunlu)" : "Karar gerekçesi (eleme için zorunlu)"
         }

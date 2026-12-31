@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { EntityForm } from "@/components/entity-form";
-import { serverFetch } from "@/lib/server/backend";
+import { LoadFailed, Pager, parseOffset } from "@/components/notices";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
 import type { Discrepancy, EntityList } from "@/lib/entities";
 
@@ -11,26 +12,33 @@ export const metadata = { title: "Varlıklar" };
 
 export const dynamic = "force-dynamic";
 
-async function safeJson<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
+const PAGE_SIZE = 50;
 
 export default async function EntitiesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; offset?: string }>;
 }) {
-  const { q } = await searchParams;
+  const { q, offset: rawOffset } = await searchParams;
   const user = await getCurrentUser();
   const query = q?.trim() ?? "";
+  const offset = parseOffset(rawOffset);
+  const listQuery = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+  if (query) listQuery.set("q", query);
+  const hrefFor = (next: number) => {
+    const target = new URLSearchParams();
+    if (query) target.set("q", query);
+    if (next > 0) target.set("offset", String(next));
+    return target.size > 0 ? `/entities?${target}` : "/entities";
+  };
   const [list, discrepancies] = await Promise.all([
-    safeJson<EntityList>(`/entities${query ? `?q=${encodeURIComponent(query)}` : ""}`),
-    safeJson<Discrepancy[]>("/entities/discrepancies?open_only=true"),
+    serverJson<EntityList>(`/entities?${listQuery}`),
+    serverJson<Discrepancy[]>("/entities/discrepancies?open_only=true"),
   ]);
   const canWrite = user.role !== "auditor";
   const openDiscrepancies = discrepancies ?? [];
+  // Tek bağlantı ilk dosyayı açar; kaç dosya etkilendiği de söylenir.
+  const affected = new Set(openDiscrepancies.map((d) => d.entity_id)).size;
 
   return (
     <div className="page space-y-6">
@@ -51,14 +59,17 @@ export default async function EntitiesPage({
           <strong className="font-semibold">
             {openDiscrepancies.length} açık tutarsızlık var.
           </strong>{" "}
-          Beyan ile belge/kütük verisi çelişen dosyalar inceleme bekliyor.
+          Beyan ile belge/kütük verisi çelişen {affected} dosya inceleme bekliyor; ilkini açın.
         </Link>
       )}
+      {discrepancies === null && <LoadFailed what="Açık tutarsızlıklar" />}
 
       <section className="panel p-5">
-        <form method="get" className="flex gap-2">
+        <form method="get" role="search" className="flex gap-2">
           <input
+            type="search"
             name="q"
+            aria-label="Unvan ya da ad ile ara"
             defaultValue={query}
             placeholder="Unvan ya da ad ile ara…"
             className="flex-1 field w-auto"
@@ -86,7 +97,9 @@ export default async function EntitiesPage({
         <h2 className="mb-3 eyebrow">
           Kayıtlı varlıklar {list !== null && `(${list.total})`}
         </h2>
-        {list === null || list.items.length === 0 ? (
+        {list === null ? (
+          <LoadFailed what="Varlıklar" />
+        ) : list.items.length === 0 ? (
           <p className="text-sm text-muted">
             {query ? "Aramanıza uyan kayıt yok." : "Henüz kayıt yok."}
           </p>
@@ -112,6 +125,9 @@ export default async function EntitiesPage({
               </li>
             ))}
           </ul>
+        )}
+        {list !== null && (
+          <Pager offset={offset} shown={list.items.length} total={list.total} pageSize={PAGE_SIZE} hrefFor={hrefFor} />
         )}
       </section>
       </div>

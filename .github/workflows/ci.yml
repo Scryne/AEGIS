@@ -134,6 +134,8 @@ jobs:
         run: pnpm --filter @aegis/web lint
       - name: Tip denetimi (tsc)
         run: pnpm --filter @aegis/web typecheck
+      - name: Birim testleri (node --test)
+        run: pnpm --filter @aegis/web test
       - name: Build (Next.js)
         run: pnpm --filter @aegis/web build
       - name: Bağımlılık denetimi (pnpm audit, üretim — BLOKE EDİCİ)

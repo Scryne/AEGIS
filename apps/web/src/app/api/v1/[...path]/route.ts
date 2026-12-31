@@ -7,17 +7,19 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { apiTarget } from "@/lib/oturum";
 import {
-  ACCESS_MAX_AGE_SECONDS,
   API_URL,
   REFRESH_COOKIE,
   SESSION_COOKIE,
-} from "@/lib/server/backend";
+  clearSessionCookies,
+  refreshAccess,
+  setAccessCookie,
+} from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
 const FORWARDED_REQUEST_HEADERS = ["content-type", "accept"];
-const secure = process.env.NODE_ENV === "production";
 
 function buildHeaders(request: NextRequest, token: string | undefined): Headers {
   const headers = new Headers();
@@ -31,20 +33,11 @@ function buildHeaders(request: NextRequest, token: string | undefined): Headers 
   return headers;
 }
 
-async function tryRefresh(refreshToken: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${API_URL}/api/v1/auth/refresh`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const body = (await res.json().catch(() => null)) as { access_token?: string } | null;
-    return body?.access_token ?? null;
-  } catch {
-    return null;
-  }
+function unavailable(): NextResponse {
+  return NextResponse.json(
+    { error: { code: "service_unavailable", message: "Sunucuya ulaşılamadı; biraz sonra yeniden deneyin." } },
+    { status: 503 },
+  );
 }
 
 async function proxy(
@@ -52,33 +45,43 @@ async function proxy(
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   const { path } = await params;
-  const target = new URL(`${API_URL}/api/v1/${path.join("/")}`);
-  target.search = request.nextUrl.search;
+  const target = apiTarget(API_URL, path, request.nextUrl.search);
+  if (target === null) {
+    return NextResponse.json({ error: { code: "not_found", message: "Kaynak bulunamadı." } }, { status: 404 });
+  }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
+  const send = (token: string | undefined): Promise<Response> =>
+    fetch(target, {
+      method: request.method,
+      headers: buildHeaders(request, token),
+      body: bodyBuffer,
+      cache: "no-store",
+    });
 
-  const accessToken = request.cookies.get(SESSION_COOKIE)?.value;
-  let backendResponse = await fetch(target, {
-    method: request.method,
-    headers: buildHeaders(request, accessToken),
-    body: bodyBuffer,
-    cache: "no-store",
-  });
-
-  // 401 → erişim token'ı tazelenmeyi dene (yenileme cookie'si varsa), bir kez yeniden dene.
+  let backendResponse: Response;
   let refreshedAccess: string | null = null;
-  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
-  if (backendResponse.status === 401 && refreshToken !== undefined) {
-    refreshedAccess = await tryRefresh(refreshToken);
-    if (refreshedAccess !== null) {
-      backendResponse = await fetch(target, {
-        method: request.method,
-        headers: buildHeaders(request, refreshedAccess),
-        body: bodyBuffer,
-        cache: "no-store",
-      });
+  let ended = false;
+  try {
+    backendResponse = await send(request.cookies.get(SESSION_COOKIE)?.value);
+    // 401 → erişim token'ı tazelenmeyi dene (yenileme cookie'si varsa), bir kez yeniden dene.
+    if (backendResponse.status === 401) {
+      const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+      if (refreshToken === undefined) {
+        ended = true;
+      } else {
+        const result = await refreshAccess(refreshToken, request.headers.get("x-forwarded-for"));
+        if (result.kind === "unavailable") return unavailable();
+        if (result.kind === "ok") {
+          refreshedAccess = result.token;
+          backendResponse = await send(refreshedAccess);
+        }
+        ended = backendResponse.status === 401;
+      }
     }
+  } catch {
+    return unavailable();
   }
 
   const responseHeaders = new Headers(backendResponse.headers);
@@ -90,21 +93,8 @@ async function proxy(
     status: backendResponse.status,
     headers: responseHeaders,
   });
-
-  if (refreshedAccess !== null) {
-    // Tazelenen erişim token'ını cookie'ye yaz (yenileme başarılıysa).
-    out.cookies.set(SESSION_COOKIE, refreshedAccess, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure,
-      path: "/",
-      maxAge: ACCESS_MAX_AGE_SECONDS,
-    });
-  } else if (backendResponse.status === 401) {
-    // Tazeleme de başarısız: oturumu temizle (yönlendirme döngüsünü önler).
-    out.cookies.delete(SESSION_COOKIE);
-    out.cookies.delete(REFRESH_COOKIE);
-  }
+  if (ended) clearSessionCookies(out);
+  else if (refreshedAccess !== null) setAccessCookie(out, refreshedAccess);
   return out;
 }
 

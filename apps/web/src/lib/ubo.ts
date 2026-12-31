@@ -45,6 +45,8 @@ export interface UboComputation {
   input_sha256: string;
   created_at: string;
   unscreened_ubo_ids: string[];
+  /** Ortaklık kayıtları bu hesaptan sonra değişti; sonuç güncel değil. */
+  stale: boolean;
 }
 
 export const STATUS_LABELS: Record<UboComputation["status"], string> = {

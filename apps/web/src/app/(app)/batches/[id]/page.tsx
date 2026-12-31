@@ -126,6 +126,7 @@ export default async function BatchDetailPage({
         {canWrite && (
           <div className="border-t border-border pt-4">
             <BatchControls
+              key={batch.status}
               batchId={batch.id}
               status={batch.status}
               pending={c.pending}

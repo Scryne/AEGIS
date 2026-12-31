@@ -118,11 +118,7 @@ export default async function SettingsPage() {
         {settings === null ? (
           <LoadFailed what="Geçerli eşik bandı" />
         ) : (
-          <ThresholdSettings
-            key={Object.values(thresholds).join(":")}
-            initial={thresholds}
-            canEdit={canEdit}
-          />
+          <ThresholdSettings initial={thresholds} canEdit={canEdit} />
         )}
         {!canEdit && (
           <p className="text-xs text-muted">

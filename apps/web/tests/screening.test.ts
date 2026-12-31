@@ -60,6 +60,9 @@ test("liste durumu bilinmiyorsa, eskiyse ya da MASAK listesi yoksa söylenir", (
   assert.equal(freshnessIssues(freshness([])).length, 1);
   assert.deepEqual(freshnessIssues(freshness([dataset("sanctions"), dataset("masak_dondurma")])), []);
   assert.match(freshnessIssues(freshness([dataset("sanctions")])).join(" "), /MASAK/);
+  const never = [dataset("sanctions"), dataset("masak_dondurma", { stale: true, age_hours: null, entity_count: null })];
+  assert.match(freshnessIssues(freshness(never)).join(" "), /MASAK.*yüklü değil; taramalar bu listeyi kapsamıyor/);
+  assert.equal(freshnessIssues(freshness(never)).length, 1);
   const old = freshnessIssues(freshness([dataset("masak_dondurma", { stale: true, age_hours: 80.7 })]));
   assert.match(old.join(" "), /48 saatten eski.*80 saat/);
   assert.match(freshnessIssues(freshness([dataset("masak_dondurma", { stale: true, age_hours: null })])).join(" "), /bilinmiyor/);

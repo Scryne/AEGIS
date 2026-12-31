@@ -302,9 +302,11 @@ export function freshnessIssues(freshness: DatasetFreshness | null): string[] {
     const names = old.map((d) => `${title(d)} (${Math.floor(d.age_hours ?? 0)} saat)`).join(", ");
     issues.push(`${freshness.staleness_threshold_hours} saatten eski: ${names}.`);
   }
-  const unknown = freshness.datasets.filter((d) => d.age_hours === null);
+  // MASAK satırı liste hiç yüklenmese de yazılır (kayıt sayısı boş): "tarihi bilinmiyor" değil, yok.
+  const masakLoaded = freshness.datasets.some((d) => d.name === MASAK_DATASET && (d.entity_count ?? 0) > 0);
+  const unknown = freshness.datasets.filter((d) => d.age_hours === null && (d.name !== MASAK_DATASET || masakLoaded));
   if (unknown.length > 0) issues.push(`Yüklenme tarihi bilinmiyor: ${unknown.map(title).join(", ")}.`);
-  if (!freshness.datasets.some((d) => d.name === MASAK_DATASET)) {
+  if (!masakLoaded) {
     issues.push("MASAK malvarlığı dondurma listesi yüklü değil; taramalar bu listeyi kapsamıyor.");
   }
   if (issues.length === 0 && freshness.any_stale) issues.push("Bazı listeler güncel değil.");

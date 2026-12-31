@@ -20,19 +20,21 @@ Değişmezler:
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Text, func, select, type_coerce, update
+from sqlalchemy import Text, false, func, or_, select, text, type_coerce, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from aegis_core.entities.identifiers import IdentifierKind, check_identifier
 from aegis_core.logging import get_logger
 from aegis_core.models import (
+    AdverseMediaItem,
     AuditAction,
+    ComplianceCase,
     Discrepancy,
     DiscrepancySeverity,
     DiscrepancyStatus,
@@ -42,12 +44,20 @@ from aegis_core.models import (
     EntitySchema,
     EntityStatus,
     ExtractionProposal,
+    MonitoringAlert,
     Relationship,
     RelationshipType,
+    Report,
+    RiskScoreSnapshot,
+    Screening,
+    ScreeningBatchRow,
+    SibDraft,
     SourceType,
+    UboComputation,
 )
 from aegis_core.models.entity import NATIONAL_ID_DOMAIN
-from aegis_core.screening.normalization import SubjectType, canonicalize, normalize_name
+from aegis_core.retention import retention_deadline
+from aegis_core.screening.normalization import SubjectType, canonicalize, normalize_name, to_ascii
 from aegis_core.security.encryption import DecryptionError, blind_index, get_secret_box
 from aegis_core.services import audit as audit_service
 
@@ -91,6 +101,62 @@ class EntityInputError(ValueError):
     """Varlık girdisi geçersiz."""
 
 
+class EntityConflictError(EntityInputError):
+    """Girdi geçerli ama kütükteki başka bir kayıtla çakışıyor."""
+
+    def __init__(self, message: str, *, entity_id: uuid.UUID | None = None) -> None:
+        super().__init__(message)
+        self.entity_id = entity_id
+
+
+# Sütun sınırları: aşan değer veritabanı hatasına (500) düşmeden burada açıklanır.
+_MAX_LENGTHS = {
+    "name": ("Ad/unvan", 512),
+    "tax_number": ("Vergi no", 16),
+    "mersis_number": ("MERSİS no", 24),
+    "lei_code": ("LEI", 20),
+    "trade_registry_number": ("Ticaret sicil no", 64),
+    "country": ("Ülke", 8),
+}
+_UNIQUE_IDENTIFIERS = {
+    "tax_number": "vergi numarası",
+    "mersis_number": "MERSİS numarası",
+    "lei_code": "LEI",
+    "national_id_fingerprint": "T.C. kimlik numarası",
+}
+
+
+def _check_lengths(values: Mapping[str, str | None]) -> None:
+    for column, (label, limit) in _MAX_LENGTHS.items():
+        value = values.get(column)
+        if value and len(value) > limit:
+            raise EntityInputError(f"{label} en fazla {limit} karakter olabilir.")
+
+
+async def _ensure_identifiers_free(
+    session: AsyncSession, values: Mapping[str, str | None], *, own_id: uuid.UUID | None = None
+) -> None:
+    """Kimlik numaraları kiracı içinde tekildir; çakışan kaydı adıyla söyler."""
+    for column, label in _UNIQUE_IDENTIFIERS.items():
+        value = values.get(column)
+        if not value:
+            continue
+        statement = (
+            select(Entity)
+            .options(defer(Entity.national_id))
+            .where(getattr(Entity, column) == value)
+            .limit(1)
+        )
+        if own_id is not None:
+            statement = statement.where(Entity.id != own_id)
+        other = await session.scalar(statement)
+        if other is not None:
+            suffix = " (birleştirilmiş kayıt)" if other.status == EntityStatus.MERGED.value else ""
+            raise EntityConflictError(
+                f"Bu {label} kütükte “{other.name}” kaydında var{suffix}.", entity_id=other.id
+            )
+
+
 @dataclass(frozen=True)
 class IdentifierWarning:
     """Kimlik numarası uyarısı — kayıt **reddedilmez**, yalnız işaretlenir."""
@@ -112,7 +178,7 @@ def _subject_type(schema_type: EntitySchema) -> SubjectType:
     return SubjectType.PERSON if schema_type is EntitySchema.PERSON else SubjectType.COMPANY
 
 
-def _comparable(attribute: str, value: str) -> str:
+def _comparable(attribute: str, value: str, schema_type: EntitySchema) -> str:
     """İki gözlemin "aynı" sayılıp sayılmayacağını belirleyen karşılaştırma biçimi.
 
     Adres ve unvanda yazım farkı (büyük/küçük harf, noktalama, fazla boşluk) tutarsızlık
@@ -123,7 +189,7 @@ def _comparable(attribute: str, value: str) -> str:
     if attribute == ATTR_LEI_CODE:
         return value.strip().upper()
     if attribute == ATTR_NAME:
-        return normalize_name(value, SubjectType.COMPANY).sort_key
+        return normalize_name(value, _subject_type(schema_type)).sort_key
     return canonicalize(value)
 
 
@@ -166,6 +232,18 @@ def validate_identifiers(
     return normalized, warnings
 
 
+async def _clear_current(session: AsyncSession, entity_id: uuid.UUID, name: str) -> None:
+    rows = await session.scalars(
+        select(EntityAttribute).where(
+            EntityAttribute.entity_id == entity_id,
+            EntityAttribute.name == name,
+            EntityAttribute.is_current.is_(True),
+        )
+    )
+    for row in rows:
+        row.is_current = False
+
+
 async def record_attribute(
     session: AsyncSession,
     *,
@@ -184,6 +262,9 @@ async def record_attribute(
 
     ``nationalId`` için değer **maskelenmiş** gelmelidir; bu tablo şifreli değildir.
     """
+    if is_current:
+        # Geçerli değer tektir: eski satır gözlem olarak kalır, "geçerli" işareti düşer.
+        await _clear_current(session, entity_id, name)
     existing = await session.scalar(
         select(EntityAttribute).where(
             EntityAttribute.entity_id == entity_id,
@@ -247,7 +328,11 @@ async def detect_discrepancy(
     )
     if declared is None:
         return None
-    if _comparable(attribute_name, declared.value) == _comparable(attribute_name, observed_value):
+    entity = await session.get(Entity, entity_id)
+    schema = EntitySchema(entity.schema_type) if entity else EntitySchema.COMPANY
+    if _comparable(attribute_name, declared.value, schema) == _comparable(
+        attribute_name, observed_value, schema
+    ):
         return None
 
     existing = await session.scalar(
@@ -326,6 +411,18 @@ async def create_entity(
         national_id=national_id,
     )
     tckn = normalized_ids["national_id"]
+    fingerprint = blind_index(tckn, domain=NATIONAL_ID_DOMAIN) if tckn else None
+    _check_lengths(
+        {
+            **normalized_ids,
+            "name": name,
+            "trade_registry_number": trade_registry_number,
+            "country": country,
+        }
+    )
+    await _ensure_identifiers_free(
+        session, {**normalized_ids, "national_id_fingerprint": fingerprint}
+    )
     entity = Entity(
         tenant_id=tenant_id,
         schema_type=schema_type.value,
@@ -337,7 +434,7 @@ async def create_entity(
         lei_code=normalized_ids["lei_code"],
         trade_registry_number=trade_registry_number,
         national_id=tckn,
-        national_id_fingerprint=(blind_index(tckn, domain=NATIONAL_ID_DOMAIN) if tckn else None),
+        national_id_fingerprint=fingerprint,
         country=country,
         address=address,
         incorporation_date=incorporation_date,
@@ -345,7 +442,7 @@ async def create_entity(
         notes=notes,
         status=EntityStatus.ACTIVE.value,
         created_by_user_id=actor_user_id,
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     _apply_names(entity, name)
     session.add(entity)
@@ -423,6 +520,15 @@ async def update_entity(
     ``promote_to_current=False`` ile gözlem kaydedilir ama ``entity`` satırı DEĞİŞMEZ —
     kütükten/belgeden gelen veriyi beyanın üstüne yazmadan karşılaştırmak için.
     """
+    if entity.status != EntityStatus.ACTIVE.value:
+        raise EntityConflictError(
+            "Birleştirilmiş kayıt düzenlenemez; hedef kaydı düzenleyin.",
+            entity_id=entity.merged_into_id,
+        )
+    unknown = sorted(set(changes) - set(_COLUMN_BY_ATTRIBUTE) - {ATTR_NATIONAL_ID})
+    if unknown:
+        raise EntityInputError("Bilinmeyen alan: " + ", ".join(unknown))
+
     warnings: list[IdentifierWarning] = []
     discrepancies: list[Discrepancy] = []
     applied: dict[str, Any] = {}
@@ -434,6 +540,11 @@ async def update_entity(
         tckn = normalized_ids["national_id"]
         if tckn:
             masked = mask_identifier(tckn)
+            fingerprint = blind_index(tckn, domain=NATIONAL_ID_DOMAIN)
+            if promote_to_current:
+                await _ensure_identifiers_free(
+                    session, {"national_id_fingerprint": fingerprint}, own_id=entity.id
+                )
             discrepancy = await detect_discrepancy(
                 session,
                 tenant_id=entity.tenant_id,
@@ -460,15 +571,32 @@ async def update_entity(
             )
             if promote_to_current:
                 entity.national_id = tckn
-                entity.national_id_fingerprint = blind_index(tckn, domain=NATIONAL_ID_DOMAIN)
+                entity.national_id_fingerprint = fingerprint
                 applied[ATTR_NATIONAL_ID] = masked
 
     for attribute_name, raw_value in changes.items():
-        if raw_value is None or attribute_name not in _COLUMN_BY_ATTRIBUTE:
+        column = _COLUMN_BY_ATTRIBUTE[attribute_name]
+        if raw_value is not None and not isinstance(raw_value, str | int | date):
+            raise EntityInputError(f"{attribute_name} alanı metin olmalıdır.")
+        value = (
+            raw_value.isoformat() if isinstance(raw_value, date) else str(raw_value or "").strip()
+        )
+        if not value:
+            # Boş değer "bu alanı temizle" demektir; sessizce yok sayılmaz.
+            if attribute_name == ATTR_NAME:
+                raise EntityInputError("Ad/unvan boş olamaz.")
+            if promote_to_current and getattr(entity, column) is not None:
+                await _clear_current(session, entity.id, attribute_name)
+                setattr(entity, column, None)
+                applied[attribute_name] = None
             continue
-        value = raw_value.isoformat() if isinstance(raw_value, date) else str(raw_value)
-        if not value.strip():
-            continue
+        if attribute_name in {ATTR_INCORPORATION_DATE, ATTR_BIRTH_DATE}:
+            try:
+                value = date.fromisoformat(value).isoformat()
+            except ValueError as exc:
+                raise EntityInputError(
+                    f"{attribute_name} YYYY-AA-GG biçiminde geçerli bir tarih olmalıdır."
+                ) from exc
 
         if attribute_name in {ATTR_TAX_NUMBER, ATTR_MERSIS_NUMBER, ATTR_LEI_CODE}:
             kind = {
@@ -480,6 +608,9 @@ async def update_entity(
             value = check.normalized or value
             if not check.looks_valid and check.reason:
                 warnings.append(IdentifierWarning(attribute_name, value, check.reason))
+        if promote_to_current:
+            _check_lengths({column: value})
+            await _ensure_identifiers_free(session, {column: value}, own_id=entity.id)
 
         discrepancy = await detect_discrepancy(
             session,
@@ -508,7 +639,6 @@ async def update_entity(
         )
 
         if promote_to_current:
-            column = _COLUMN_BY_ATTRIBUTE[attribute_name]
             if attribute_name in {ATTR_INCORPORATION_DATE, ATTR_BIRTH_DATE}:
                 setattr(entity, column, date.fromisoformat(value))
             elif attribute_name == ATTR_NAME:
@@ -545,6 +675,26 @@ async def get_entity(session: AsyncSession, entity_id: uuid.UUID) -> Entity | No
     return entity
 
 
+def _entity_filter(query: str | None, schema_type: EntitySchema | None) -> list[Any]:
+    """Liste ile sayaç aynı süzgeci kullanır; toplam, süzülen kayıtların toplamıdır."""
+    conditions: list[Any] = [Entity.status == EntityStatus.ACTIVE.value]
+    if schema_type is not None:
+        conditions.append(Entity.schema_type == schema_type.value)
+    if query and query.strip():
+        needles = {
+            normalize_name(query, SubjectType.COMPANY).ascii,
+            normalize_name(query, SubjectType.PERSON).ascii,
+            to_ascii(canonicalize(query)),
+        } - {""}
+        # autoescape: aranan metindeki % ve _ joker değil, harftir.
+        conditions.append(
+            or_(*(Entity.name_ascii.contains(needle, autoescape=True) for needle in needles))
+            if needles
+            else false()
+        )
+    return conditions
+
+
 async def list_entities(
     session: AsyncSession,
     *,
@@ -553,21 +703,15 @@ async def list_entities(
     limit: int = 50,
     offset: int = 0,
 ) -> list[Entity]:
-    """Varlıkları listeler; ``query`` verilirse ada göre (ASCII, ILIKE) süzer."""
+    """Varlıkları listeler; ``query`` verilirse ada göre (ASCII) süzer."""
     # TCKN satır satır çözülür (national_id_masks): okunamayan tek kayıt listeyi düşürmesin.
-    statement = (
+    result = await session.scalars(
         select(Entity)
         .options(defer(Entity.national_id))
-        .where(Entity.status == EntityStatus.ACTIVE.value)
-    )
-    if schema_type is not None:
-        statement = statement.where(Entity.schema_type == schema_type.value)
-    if query and query.strip():
-        normalized = normalize_name(query, SubjectType.COMPANY)
-        needle = normalized.ascii or query.strip().lower()
-        statement = statement.where(Entity.name_ascii.ilike(f"%{needle}%"))
-    result = await session.scalars(
-        statement.order_by(Entity.created_at.desc()).limit(limit).offset(offset)
+        .where(*_entity_filter(query, schema_type))
+        .order_by(Entity.created_at.desc(), Entity.id)
+        .limit(limit)
+        .offset(offset)
     )
     return list(result)
 
@@ -608,10 +752,12 @@ async def national_id_masks(
     return masks
 
 
-async def count_entities(session: AsyncSession) -> int:
-    """Aktif varlık sayısı."""
+async def count_entities(
+    session: AsyncSession, *, query: str | None = None, schema_type: EntitySchema | None = None
+) -> int:
+    """Aktif varlık sayısı (``list_entities`` ile aynı süzgeç)."""
     total = await session.scalar(
-        select(func.count()).select_from(Entity).where(Entity.status == EntityStatus.ACTIVE.value)
+        select(func.count()).select_from(Entity).where(*_entity_filter(query, schema_type))
     )
     return int(total or 0)
 
@@ -708,6 +854,8 @@ async def create_relationship(
         raise EntityInputError("Bir varlık kendisiyle ilişkilendirilemez.")
     if ownership_percent is not None and not 0 <= ownership_percent <= 100:
         raise EntityInputError("Ortaklık payı 0 ile 100 arasında olmalıdır.")
+    if start_date is not None and end_date is not None and end_date < start_date:
+        raise EntityInputError("Bitiş tarihi başlangıçtan önce olamaz.")
 
     existing = await session.scalar(
         select(Relationship).where(
@@ -718,7 +866,18 @@ async def create_relationship(
         )
     )
     if existing is not None:
-        return existing
+        return await _reconcile_relationship(
+            session,
+            existing,
+            {
+                "ownership_percent": ownership_percent,
+                "start_date": start_date,
+                "end_date": end_date,
+            },
+            source_ref=source_ref,
+            actor_user_id=actor_user_id,
+            actor_role=actor_role,
+        )
 
     relationship = Relationship(
         tenant_id=tenant_id,
@@ -757,6 +916,50 @@ async def create_relationship(
         },
     )
     return relationship
+
+
+async def _reconcile_relationship(
+    session: AsyncSession,
+    existing: Relationship,
+    incoming: dict[str, Any],
+    *,
+    source_ref: str | None,
+    actor_user_id: uuid.UUID | None,
+    actor_role: str | None,
+) -> Relationship:
+    """Aynı bağ yeniden geldiğinde: boş alanı doldurur, farklı değeri sessizce yutmaz."""
+    filled: dict[str, Any] = {}
+    for column, value in incoming.items():
+        if value is None:
+            continue
+        current = getattr(existing, column)
+        if current is None:
+            setattr(existing, column, value)
+            filled[column] = str(value)
+        elif (
+            abs(float(current) - float(value)) > 0.0001
+            if column == "ownership_percent"
+            else current != value
+        ):
+            label = {"ownership_percent": "pay", "start_date": "başlangıç", "end_date": "bitiş"}
+            raise EntityConflictError(
+                f"Bu bağ kütükte farklı bir {label[column]} ile kayıtlı "
+                f"(kayıtlı {current}, gelen {value}). Önce mevcut bağı kaldırın."
+            )
+    if filled:
+        await session.flush()
+        await audit_service.record_event(
+            session,
+            tenant_id=existing.tenant_id,
+            actor_user_id=actor_user_id,
+            actor_role=actor_role,
+            action=AuditAction.RELATIONSHIP_EDIT,
+            object_type="relationship",
+            object_id=str(existing.id),
+            source_ref=source_ref,
+            payload={"operation": "update", "filled": filled},
+        )
+    return existing
 
 
 async def list_relationships(session: AsyncSession, entity_id: uuid.UUID) -> list[Relationship]:
@@ -816,6 +1019,135 @@ async def delete_relationship(
 # ── Birleştirme (ER kararının uygulanması) ───────────────────────────────────
 
 
+# Varlığa bağlı, tekil kısıtı olmayan ya da kısıtı varlığa bağlı olmayan kayıtlar.
+_MOVED_AS_IS = (
+    Screening,
+    Report,
+    ComplianceCase,
+    MonitoringAlert,
+    RiskScoreSnapshot,
+    UboComputation,
+    SibDraft,
+    ScreeningBatchRow,
+    ExtractionProposal,
+)
+
+
+async def _move_records(
+    session: AsyncSession, source: Entity, target: Entity
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Kaynağın bütün kayıtlarını hedefe taşır: ``(kaynakta kalan sayıları, düşen bağlar)``.
+
+    Hedefte birebir eşi olan gözlem/belge satırı kaynağın üzerinde kalır. Kendine dönen ya da
+    hedefte eşi olan **bağ** ise kalkar (yoksa birleşmiş kayıt grafikte yönetici/ortak gibi
+    görünürdü); içeriği birleştirme olayına yazılır, iz kaybolmaz.
+    """
+    for model in _MOVED_AS_IS:
+        await session.execute(
+            update(model).where(model.entity_id == source.id).values(entity_id=target.id)
+        )
+    await session.execute(
+        update(ExtractionProposal)
+        .where(ExtractionProposal.resulting_entity_id == source.id)
+        .values(resulting_entity_id=target.id)
+    )
+    # Eski koşuların özne görüntüsü kütük kaydını gösterir (önceki kararların tanınması buna
+    # dayanır); bağ yeni kayda çevrilir, adlar ve sonuçlar olduğu gibi kalır.
+    await session.execute(
+        text(
+            "UPDATE screening SET subjects = "
+            "replace(subjects::text, CAST(:old AS text), CAST(:new AS text))::jsonb "
+            "WHERE subjects::text LIKE '%' || CAST(:old AS text) || '%'"
+        ),
+        {"old": str(source.id), "new": str(target.id)},
+    )
+
+    kept: dict[str, int] = {}
+    keyed: tuple[tuple[Any, tuple[str, ...]], ...] = (
+        (EntityAttribute, ("name", "value", "source_type")),
+        (Document, ("sha256",)),
+        (Discrepancy, ("attribute_name", "declared_value", "observed_value")),
+        (AdverseMediaItem, ("url_hash",)),
+    )
+    for model, columns in keyed:
+        existing = list(await session.scalars(select(model).where(model.entity_id == target.id)))
+        taken = {tuple(getattr(row, c) for c in columns) for row in existing}
+        current = {row.name for row in existing if getattr(row, "is_current", False)}
+        for row in await session.scalars(select(model).where(model.entity_id == source.id)):
+            if tuple(getattr(row, c) for c in columns) in taken:
+                kept[model.__tablename__] = kept.get(model.__tablename__, 0) + 1
+                continue
+            row.entity_id = target.id
+            if model is EntityAttribute and row.name in current:
+                row.is_current = False
+
+    dropped: list[dict[str, Any]] = []
+    links = list(await list_relationships(session, target.id))
+    taken_links = {
+        (r.source_entity_id, r.target_entity_id, r.rel_type, r.role_title): r for r in links
+    }
+    for link in await list_relationships(session, source.id):
+        start = target.id if link.source_entity_id == source.id else link.source_entity_id
+        end = target.id if link.target_entity_id == source.id else link.target_entity_id
+        twin = taken_links.get((start, end, link.rel_type, link.role_title))
+        if start == end or twin is not None:
+            # Kendine bağ anlamsızdır; eşi olan bağın eksik payı hedefe aktarılır.
+            if twin is not None and twin is not link and twin.ownership_percent is None:
+                twin.ownership_percent = link.ownership_percent
+            dropped.append(
+                {
+                    "source_entity_id": str(link.source_entity_id),
+                    "target_entity_id": str(link.target_entity_id),
+                    "rel_type": link.rel_type,
+                    "ownership_percent": (
+                        None if link.ownership_percent is None else str(link.ownership_percent)
+                    ),
+                }
+            )
+            await session.delete(link)
+            continue
+        link.source_entity_id, link.target_entity_id = start, end
+        taken_links[(start, end, link.rel_type, link.role_title)] = link
+    await session.flush()
+    return kept, dropped
+
+
+async def _record_merge_conflict(
+    session: AsyncSession, source: Entity, target: Entity, column: str
+) -> None:
+    """İki kaydın kimlik numarası farklıysa birleştirme bunu açık tutarsızlık olarak bırakır."""
+    attribute = {
+        **{c: a for a, c in _COLUMN_BY_ATTRIBUTE.items()},
+        "national_id": ATTR_NATIONAL_ID,
+    }[column]
+    declared, observed = getattr(target, column), getattr(source, column)
+    if column == "national_id":
+        declared, observed = mask_identifier(declared), mask_identifier(observed)
+    exists = await session.scalar(
+        select(Discrepancy.id).where(
+            Discrepancy.entity_id == target.id,
+            Discrepancy.attribute_name == attribute,
+            Discrepancy.declared_value == declared,
+            Discrepancy.observed_value == observed,
+        )
+    )
+    if exists is not None:
+        return
+    session.add(
+        Discrepancy(
+            tenant_id=target.tenant_id,
+            entity_id=target.id,
+            attribute_name=attribute,
+            declared_value=declared,
+            observed_value=observed,
+            observed_source_type=SourceType.DECLARED.value,
+            observed_source_ref=f"merge:{source.id}",
+            severity=_severity(attribute).value,
+            status=DiscrepancyStatus.OPEN.value,
+        )
+    )
+
+
 async def merge_entities(
     session: AsyncSession,
     *,
@@ -838,33 +1170,48 @@ async def merge_entities(
     if source.status == EntityStatus.MERGED.value:
         raise EntityInputError("Kaynak varlık zaten birleştirilmiş.")
 
-    for model in (EntityAttribute, Relationship, Document, ExtractionProposal, Discrepancy):
-        column = "entity_id"
-        if model is Relationship:
-            await session.execute(
-                update(Relationship)
-                .where(Relationship.source_entity_id == source.id)
-                .values(source_entity_id=target.id)
-            )
-            await session.execute(
-                update(Relationship)
-                .where(Relationship.target_entity_id == source.id)
-                .values(target_entity_id=target.id)
-            )
-            continue
-        await session.execute(
-            update(model).where(getattr(model, column) == source.id).values(entity_id=target.id)
-        )
+    if target.status == EntityStatus.MERGED.value:
+        raise EntityInputError("Hedef varlık birleştirilmiş; aktif kaydı seçin.")
 
-    # Hedefte boş olan deterministik tanımlayıcıları kaynaktan devral.
+    kept, dropped = await _move_records(session, source, target)
+
+    # Deterministik tanımlayıcılar tekildir: önce kaynaktan bırakılır, sonra hedefe yazılır.
+    # Kaynağın eski değeri öznitelik gözlemlerinde ve denetim olayında durur.
+    released: dict[str, Any] = {}
+    conflicts: list[str] = []
     for column in ("tax_number", "mersis_number", "lei_code", "trade_registry_number"):
-        if getattr(target, column) is None and getattr(source, column) is not None:
+        value = getattr(source, column)
+        if value is None:
+            continue
+        if getattr(target, column) is None:
+            released[column] = value
+            setattr(source, column, None)
+        elif getattr(target, column) != value:
+            conflicts.append(column)
+    if source.national_id_fingerprint is not None:
+        if target.national_id_fingerprint is None:
+            released["national_id"] = source.national_id
+            released["national_id_fingerprint"] = source.national_id_fingerprint
+            source.national_id = None
+            source.national_id_fingerprint = None
+        elif target.national_id_fingerprint != source.national_id_fingerprint:
+            conflicts.append("national_id")
+    await session.flush()
+    for column, value in released.items():
+        setattr(target, column, value)
+    for column in ("country", "address", "incorporation_date", "birth_date", "notes"):
+        if getattr(target, column) is None:
             setattr(target, column, getattr(source, column))
-    if target.national_id_fingerprint is None and source.national_id_fingerprint is not None:
-        target.national_id = source.national_id
-        target.national_id_fingerprint = source.national_id_fingerprint
-        source.national_id = None
-        source.national_id_fingerprint = None
+    for column in conflicts:
+        await _record_merge_conflict(session, source, target, column)
+
+    # İzleme ve saklama süresi daralmaz: iki kayıttan geniş olan geçerlidir.
+    target.monitored = target.monitored or source.monitored
+    source.monitored = False
+    if target.retention_until is None or source.retention_until is None:
+        target.retention_until = None
+    else:
+        target.retention_until = max(target.retention_until, source.retention_until)
 
     source.status = EntityStatus.MERGED.value
     source.merged_into_id = target.id
@@ -882,6 +1229,9 @@ async def merge_entities(
             "merged_entity_id": str(source.id),
             "merged_entity_name": source.name,
             "target_entity_name": target.name,
+            "identifier_conflicts": conflicts,
+            "left_on_source": kept,
+            "dropped_relationships": dropped,
             "note": note,
         },
     )

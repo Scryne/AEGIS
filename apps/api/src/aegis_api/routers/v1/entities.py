@@ -30,11 +30,11 @@ from aegis_api.dependencies import (
     TenantSessionDep,
     require_role,
 )
-from aegis_api.errors import ConflictError, NotFoundError, ValidationFailedError
+from aegis_api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from aegis_core.entities import service as entity_service
 from aegis_core.entities.gleif import GleifClient, GleifError, GleifNotFoundError
 from aegis_core.entities.resolution import ResolutionQuery, resolve_entity
-from aegis_core.entities.service import EntityInputError
+from aegis_core.entities.service import EntityConflictError, EntityInputError
 from aegis_core.models import (
     AuditAction,
     DiscrepancyStatus,
@@ -353,6 +353,13 @@ def _discrepancy_response(item: Any) -> DiscrepancyResponse:
     )
 
 
+def _input_error(exc: EntityInputError) -> AppError:
+    if isinstance(exc, EntityConflictError):
+        details = [{"entity_id": str(exc.entity_id)}] if exc.entity_id else None
+        return ConflictError(str(exc), details=details)
+    return ValidationFailedError(str(exc))
+
+
 async def _require_entity(session: TenantSessionDep, entity_id: uuid.UUID) -> Entity:
     entity = await entity_service.get_entity(session, entity_id)
     if entity is None:
@@ -373,23 +380,23 @@ async def resolve(
     Arayüz bunu "yeni dosya" formunda kullanır: kullanıcı unvanı yazarken aynı şirketin
     zaten kayıtlı olup olmadığını görür ve mükerrer kayıt açmaz.
     """
-    fingerprint = (
-        blind_index(
-            entity_service.validate_identifiers(national_id=body.national_id)[0]["national_id"]
-            or "",
-            domain=NATIONAL_ID_DOMAIN,
-        )
-        if body.national_id
-        else None
+    # Kayıtla aynı normalizasyon: "123 456 7890" yazan kullanıcı da mevcut kaydı bulmalı.
+    ids, _warnings = entity_service.validate_identifiers(
+        tax_number=body.tax_number,
+        mersis_number=body.mersis_number,
+        lei_code=body.lei_code,
+        national_id=body.national_id,
     )
+    tckn = ids["national_id"]
+    fingerprint = blind_index(tckn, domain=NATIONAL_ID_DOMAIN) if tckn else None
     result = await resolve_entity(
         session,
         ResolutionQuery(
             name=body.name,
             schema_type=EntitySchema(body.schema_type),
-            tax_number=(body.tax_number or "").strip() or None,
-            mersis_number=(body.mersis_number or "").strip() or None,
-            lei_code=(body.lei_code or "").strip().upper() or None,
+            tax_number=ids["tax_number"],
+            mersis_number=ids["mersis_number"],
+            lei_code=ids["lei_code"],
             national_id_fingerprint=fingerprint,
         ),
     )
@@ -451,7 +458,7 @@ async def create_entity(
             retention_years=settings.document_retention_years,
         )
     except EntityInputError as exc:
-        raise ValidationFailedError(str(exc)) from exc
+        raise _input_error(exc) from exc
     return EntityWriteResponse(
         entity=_entity_response(entity), identifier_warnings=_warning_responses(warnings)
     )
@@ -474,7 +481,9 @@ async def list_entities(
         limit=limit,
         offset=offset,
     )
-    total = await entity_service.count_entities(session)
+    total = await entity_service.count_entities(
+        session, query=q, schema_type=EntitySchema(schema_type) if schema_type else None
+    )
     masks = await entity_service.national_id_masks(session, [entity.id for entity in entities])
     # Çözülemeyen kayıt listeyi düşürmez; ilk tespit denetim izine bir kez düşer.
     await audit_service.record_unreadable(
@@ -523,8 +532,8 @@ async def update_entity(
             actor_role=principal.role.value,
             promote_to_current=body.promote_to_current,
         )
-    except (EntityInputError, ValueError) as exc:
-        raise ValidationFailedError(str(exc)) from exc
+    except EntityInputError as exc:
+        raise _input_error(exc) from exc
     return EntityWriteResponse(
         entity=_entity_response(updated),
         identifier_warnings=_warning_responses(warnings),
@@ -594,7 +603,7 @@ async def decide_discrepancy(
             actor_role=principal.role.value,
         )
     except EntityInputError as exc:
-        raise ValidationFailedError(str(exc)) from exc
+        raise _input_error(exc) from exc
     return _discrepancy_response(updated)
 
 
@@ -642,7 +651,7 @@ async def create_relationship(
             actor_role=principal.role.value,
         )
     except EntityInputError as exc:
-        raise ValidationFailedError(str(exc)) from exc
+        raise _input_error(exc) from exc
     return await _relationship_response(session, relationship)
 
 
@@ -658,7 +667,10 @@ async def delete_relationship(
     """Bir bağı kaldırır (denetim izinde kalır)."""
     await _require_entity(session, entity_id)
     relationship = await entity_service.get_relationship(session, relationship_id)
-    if relationship is None:
+    if relationship is None or entity_id not in (
+        relationship.source_entity_id,
+        relationship.target_entity_id,
+    ):
         raise NotFoundError("İlişki bulunamadı.")
     await entity_service.delete_relationship(
         session,

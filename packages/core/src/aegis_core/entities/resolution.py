@@ -105,8 +105,8 @@ def _active(statement: Select[tuple[Entity]]) -> Select[tuple[Entity]]:
 
 async def _match_by_identifier(
     session: AsyncSession, query: ResolutionQuery
-) -> tuple[Entity | None, str | None]:
-    """Deterministik tanımlayıcılardan biriyle eşleşen varlığı döndürür."""
+) -> list[tuple[Entity, str]]:
+    """Deterministik tanımlayıcılarla eşleşen varlıklar (normalde en çok bir tane)."""
     conditions = []
     labels: dict[str, str] = {}
     if query.tax_number:
@@ -122,15 +122,22 @@ async def _match_by_identifier(
         conditions.append(Entity.national_id_fingerprint == query.national_id_fingerprint)
         labels["national_id_fingerprint"] = "T.C. kimlik numarası"
     if not conditions:
-        return None, None
+        return []
 
-    entity = await session.scalar(_active(select(Entity)).where(or_(*conditions)).limit(1))
-    if entity is None:
-        return None, None
-    for attribute, label in labels.items():
-        if getattr(entity, attribute) == getattr(query, attribute):
-            return entity, label
-    return entity, "tanımlayıcı"  # pragma: no cover - yukarıdaki döngü kapsar
+    rows = await session.scalars(
+        _active(select(Entity)).where(or_(*conditions)).order_by(Entity.created_at, Entity.id)
+    )
+    return [
+        (
+            entity,
+            next(
+                label
+                for attribute, label in labels.items()
+                if getattr(entity, attribute) == getattr(query, attribute)
+            ),
+        )
+        for entity in rows
+    ]
 
 
 def _conflicting_identifier(entity: Entity, query: ResolutionQuery) -> str | None:
@@ -187,8 +194,25 @@ async def resolve_entity(session: AsyncSession, query: ResolutionQuery) -> Resol
 
     RLS aktif kiracıyla sınırlar; çağıran ayrıca kiracı filtresi vermez.
     """
-    matched, label = await _match_by_identifier(session, query)
-    if matched is not None:
+    by_identifier = await _match_by_identifier(session, query)
+    if len(by_identifier) > 1:
+        # Vergi no bir kaydı, MERSİS başka bir kaydı gösteriyor: hangisi olduğuna insan bakar.
+        return ResolutionResult(
+            outcome=ResolutionOutcome.AMBIGUOUS,
+            candidates=[
+                ResolutionCandidate(
+                    entity_id=entity.id,
+                    name=entity.name,
+                    schema_type=entity.schema_type,
+                    similarity=1.0,
+                    reason=f"{label} eşleşti",
+                    conflicting_identifier=_conflicting_identifier(entity, query),
+                )
+                for entity, label in by_identifier
+            ],
+        )
+    if by_identifier:
+        matched, label = by_identifier[0]
         return ResolutionResult(
             outcome=ResolutionOutcome.MATCHED,
             matched=matched,

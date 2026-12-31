@@ -128,6 +128,8 @@ export function ThresholdSettings({ initial, canEdit }: { initial: Thresholds; c
       setNote("");
       setMessage({ tone: "ok", text: "Eşik bandı kaydedildi; sonraki taramalar bu bantla çalışır ve değişiklik denetim izine yazıldı." });
       router.refresh();
+    } catch {
+      setMessage({ tone: "error", text: "Sunucuya ulaşılamadı; eşik bandı değişmedi." });
     } finally {
       setBusy(false);
     }

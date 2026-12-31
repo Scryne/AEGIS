@@ -9,6 +9,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+import { formatDay } from "@/lib/tarih";
+
 export interface AdverseMediaItem {
   id: string;
   title: string;
@@ -52,7 +55,7 @@ function Karar({ item, onDone }: { item: AdverseMediaItem; onDone: () => void })
         body: JSON.stringify({ decision, note: not.trim() }),
       });
       if (!res.ok) {
-        setError("Karar kaydedilemedi. Sayfayı yenileyip tekrar deneyin.");
+        setError(await apiError(res, "Karar kaydedilemedi. Sayfayı yenileyip tekrar deneyin."));
         return;
       }
       onDone();
@@ -130,11 +133,23 @@ export function AdverseMediaPanel({
         setMesaj({ tur: "hata", metin: body?.error?.message ?? "Haber taraması yapılamadı." });
         return;
       }
-      const eksik = body?.failed_queries?.length ? " Bir sorgu kaynağa ulaşamadı." : "";
+      const basarisiz = body?.failed_queries?.length ?? 0;
+      const bulunan = body?.fetched ?? 0;
+      if (basarisiz > 0) {
+        // Ulaşılamayan sorgu "haber yok" demek değildir.
+        setMesaj({
+          tur: "hata",
+          metin: `${basarisiz} sorgu kaynağa ulaşamadı; sonuç eksik. ${
+            bulunan === 0 ? "Haber bulunmadığı söylenemez." : `${body?.new ?? 0} yeni aday eklendi.`
+          } Daha sonra yeniden tarayın.`,
+        });
+        router.refresh();
+        return;
+      }
       const metin =
-        (body?.fetched ?? 0) === 0
-          ? `Bu adla haber bulunamadı.${eksik}`
-          : `${body?.fetched} sonuç tarandı, ${body?.new ?? 0} yeni aday eklendi.${eksik}`;
+        bulunan === 0
+          ? "Bu adla haber bulunamadı."
+          : `${bulunan} sonuç tarandı, ${body?.new ?? 0} yeni aday eklendi.`;
       setMesaj({ tur: "ok", metin });
       router.refresh();
     } catch {
@@ -214,7 +229,7 @@ export function AdverseMediaPanel({
                   </a>
                   <p className="text-xs text-muted">
                     {item.source_name || "Kaynak belirtilmemiş"}
-                    {item.published_at && ` · ${new Date(item.published_at).toLocaleDateString("tr-TR")}`}
+                    {item.published_at && ` · ${formatDay(item.published_at)}`}
                   </p>
                   {item.negative_terms.length > 0 && (
                     <ul aria-label="Başlıkta geçen olumsuz terimler" className="flex flex-wrap gap-1">

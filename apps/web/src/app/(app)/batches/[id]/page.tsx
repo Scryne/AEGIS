@@ -4,14 +4,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BatchAutoRefresh, BatchControls, BatchRowsTable } from "@/components/batch-controls";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { BatchControls, BatchRowsTable } from "@/components/batch-controls";
+import { LoadFailed, Pager, parseOffset } from "@/components/notices";
 import { BATCH_STATUS_LABELS, type Batch, type BatchRow } from "@/lib/batches";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { formatDateTime } from "@/lib/tarih";
 
 export const metadata = { title: "Toplu tarama sonucu" };
 
 export const dynamic = "force-dynamic";
+
+const PAGE_SIZE = 200;
 
 const FILTERS = [
   { key: "all", label: "Tümü", query: {} },
@@ -32,19 +37,20 @@ export default async function BatchDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ filter?: string; sort?: string }>;
+  searchParams: Promise<{ filter?: string; sort?: string; offset?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const filter = FILTERS.find((f) => f.key === sp.filter) ?? FILTERS[0];
   const sort = SORTS.find((s) => s.key === sp.sort) ?? SORTS[0];
+  const offset = parseOffset(sp.offset);
   const user = await getCurrentUser();
 
   const res = await serverFetch(`/batches/${id}`);
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error("Toplu iş yüklenemedi.");
   const batch = (await res.json()) as Batch;
-  const q = new URLSearchParams({ ...filter.query, sort: sort.key, limit: "500" });
+  const q = new URLSearchParams({ ...filter.query, sort: sort.key, limit: String(PAGE_SIZE), offset: String(offset) });
   const rowsRes = await serverFetch(`/batches/${id}/rows?${q}`);
   const rows = rowsRes.ok ? ((await rowsRes.json()) as { items: BatchRow[]; total: number }) : null;
 
@@ -66,7 +72,7 @@ export default async function BatchDetailPage({
 
   return (
     <div className="page space-y-6">
-      <BatchAutoRefresh status={batch.status} />
+      <AutoRefresh active={batch.status === "queued" || batch.status === "running"} />
       <div className="space-y-1">
         <Link href="/batches" className="back-link">
           ← Toplu tarama
@@ -76,9 +82,12 @@ export default async function BatchDetailPage({
           {BATCH_STATUS_LABELS[batch.status]}
           {batch.status === "completed" && c.failed > 0 && (
             <span className="text-danger"> ({c.failed} satır başarısız)</span>
+          )}
+          {batch.status === "completed" && c.needs_review > 0 && (
+            <span className="text-warning"> ({c.needs_review} satır karar bekliyor, taranmadı)</span>
           )}{" "}
           · {batch.total_rows} satır · yüklendi{" "}
-          {new Date(batch.created_at).toLocaleString("tr-TR")}
+          {formatDateTime(batch.created_at)}
         </p>
       </div>
 
@@ -162,15 +171,22 @@ export default async function BatchDetailPage({
           ))}
         </nav>
         {rows === null ? (
-          <p role="alert" className="text-sm text-danger">
-            Satırlar yüklenemedi.
-          </p>
+          <LoadFailed what="Satırlar" />
         ) : rows.items.length === 0 ? (
           <p className="panel p-6 text-center text-sm text-muted">
             Bu süzgeçte satır yok.
           </p>
         ) : (
-          <BatchRowsTable batchId={batch.id} rows={rows.items} canWrite={canWrite} />
+          <BatchRowsTable key={`${filter.key}:${sort.key}:${offset}`} batchId={batch.id} rows={rows.items} canWrite={canWrite} />
+        )}
+        {rows !== null && (
+          <Pager
+            offset={offset}
+            shown={rows.items.length}
+            total={rows.total}
+            pageSize={PAGE_SIZE}
+            hrefFor={(next) => `${href(filter.key, sort.key)}${next > 0 ? `&offset=${next}` : ""}`}
+          />
         )}
       </section>
     </div>

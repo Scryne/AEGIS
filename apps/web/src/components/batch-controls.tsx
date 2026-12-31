@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   RESOLUTION_LABELS,
@@ -33,17 +33,6 @@ async function post(url: string, body?: unknown): Promise<{ ok: boolean; data: u
 
 function message(data: unknown, fallback: string): string {
   return (data as { error?: { message?: string } } | null)?.error?.message ?? fallback;
-}
-
-/** İş sürerken sayfayı birkaç saniyede bir tazeler (worker ilerlemesi görünsün). */
-export function BatchAutoRefresh({ status }: { status: BatchStatus }) {
-  const router = useRouter();
-  useEffect(() => {
-    if (status !== "queued" && status !== "running") return;
-    const t = setInterval(() => router.refresh(), 4000);
-    return () => clearInterval(t);
-  }, [status, router]);
-  return null;
 }
 
 export function BatchControls({

@@ -1,9 +1,11 @@
 // Entegrasyonlar (E3.4): kendi sisteminizi AEGIS'e bağlamak için API anahtarları ve webhook'lar.
-// Anahtarı yalnız sahip açar/iptal eder; webhook'u sahip ve uyum uzmanı yönetir; denetçi okur.
+// Anahtarı yalnız sahip açar/iptal eder; webhook'u sahip ve uyum görevlisi yönetir; denetçi okur.
 
 import { ApiKeyCreate, ApiKeyRevoke, Redeliver, WebhookActions, WebhookCreate } from "@/components/integration-controls";
-import { serverFetch } from "@/lib/server/backend";
+import { LoadFailed } from "@/components/notices";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { formatDateTime } from "@/lib/tarih";
 
 export const metadata = { title: "Entegrasyonlar" };
 
@@ -49,15 +51,6 @@ const DELIVERY = {
   skipped: { label: "Atlandı", tone: "border-border text-muted" },
 } as const;
 
-function when(v: string | null): string {
-  return v ? new Date(v).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
-}
-
-async function json<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  return res.ok ? ((await res.json()) as T) : null;
-}
-
 export default async function IntegrationsPage() {
   const user = await getCurrentUser();
   const isOwner = user.role === "owner";
@@ -68,18 +61,18 @@ export default async function IntegrationsPage() {
     return (
       <div className="page">
         <h1 className="page-title">Entegrasyonlar</h1>
-        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum uzmanı ve denetçiye açıktır.</p>
+        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum görevlisi ve denetçiye açıktır.</p>
       </div>
     );
   }
 
   const [keys, hooks, catalog] = await Promise.all([
-    json<ApiKey[]>("/api-keys"),
-    json<Webhook[]>("/webhooks"),
-    json<{ events: string[] }>("/webhooks/events"),
+    serverJson<ApiKey[]>("/api-keys"),
+    serverJson<Webhook[]>("/webhooks"),
+    serverJson<{ events: string[] }>("/webhooks/events"),
   ]);
   const logs = await Promise.all(
-    (hooks ?? []).map((h) => json<Delivery[]>(`/webhooks/${h.id}/deliveries?limit=10`)),
+    (hooks ?? []).map((h) => serverJson<Delivery[]>(`/webhooks/${h.id}/deliveries?limit=10`)),
   );
 
   return (
@@ -117,10 +110,10 @@ export default async function IntegrationsPage() {
                     {k.name}
                   </p>
                   <p className="text-xs text-muted">
-                    <span className="font-mono">aeg_{k.prefix}_…</span> · {ROLE[k.role]} · açıldı {when(k.created_at)} ·
-                    son kullanım {when(k.last_used_at)}
-                    {k.expires_at && ` · bitiş ${when(k.expires_at)}`}
-                    {k.revoked_at && ` · iptal ${when(k.revoked_at)}`}
+                    <span className="font-mono">aeg_{k.prefix}_…</span> · {ROLE[k.role]} · açıldı {formatDateTime(k.created_at)} ·
+                    son kullanım {formatDateTime(k.last_used_at)}
+                    {k.expires_at && ` · bitiş ${formatDateTime(k.expires_at)}`}
+                    {k.revoked_at && ` · iptal ${formatDateTime(k.revoked_at)}`}
                   </p>
                 </div>
                 {isOwner && !k.revoked_at && <ApiKeyRevoke keyId={k.id} name={k.name} />}
@@ -140,7 +133,7 @@ export default async function IntegrationsPage() {
             6 sa sonra yeniden denenir. İç ağ adreslerine gönderim yapılmaz.
           </p>
         </div>
-        {canManageHooks && catalog && <WebhookCreate events={catalog.events} />}
+        {canManageHooks && (catalog !== null ? <WebhookCreate events={catalog.events} /> : <LoadFailed what="Olay listesi" />)}
         {hooks === null ? (
           <p role="alert" className="text-sm text-danger">Webhook&apos;lar yüklenemedi.</p>
         ) : hooks.length === 0 ? (
@@ -174,7 +167,13 @@ export default async function IntegrationsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {(logs[i] ?? []).length === 0 ? (
+                      {logs[i] === null ? (
+                        <tr>
+                          <td colSpan={6} className="py-2">
+                            <LoadFailed what="Teslim kayıtları" />
+                          </td>
+                        </tr>
+                      ) : (logs[i] ?? []).length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-2 text-muted">
                             Henüz teslim yok.
@@ -196,8 +195,8 @@ export default async function IntegrationsPage() {
                             </td>
                             <td className="py-1.5 pr-3 text-muted">
                               {d.status === "pending" && d.next_attempt_at
-                                ? `sonraki ${when(d.next_attempt_at)}`
-                                : when(d.delivered_at ?? d.created_at)}
+                                ? `sonraki ${formatDateTime(d.next_attempt_at)}`
+                                : formatDateTime(d.delivered_at ?? d.created_at)}
                             </td>
                             <td className="py-1.5">
                               {canManageHooks && (d.status === "dead" || d.status === "skipped") && (

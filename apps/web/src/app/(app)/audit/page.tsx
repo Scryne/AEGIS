@@ -6,34 +6,18 @@
 
 import Link from "next/link";
 
-import { serverFetch } from "@/lib/server/backend";
+import { LoadFailed, Pager, parseOffset } from "@/components/notices";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
 import type { AuditEventPage, ChainVerification } from "@/lib/reports";
 import { ACTION_LABELS, actionLabel, actorRoleLabel, objectTypeLabel } from "@/lib/reports";
+import { formatTimestamp } from "@/lib/tarih";
 
 export const metadata = { title: "Denetim İzi" };
 
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;
-
-async function safeJson<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString("tr-TR", {
-    timeZone: "Europe/Istanbul",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
 
 export default async function AuditPage({
   searchParams,
@@ -42,31 +26,36 @@ export default async function AuditPage({
 }) {
   const user = await getCurrentUser();
   const params = await searchParams;
-  const offset = Number.parseInt(params.offset ?? "0", 10) || 0;
+  if (user.role === "analyst") {
+    return (
+      <div className="page">
+        <h1 className="page-title">Denetim İzi</h1>
+        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum görevlisi ve denetçiye açıktır.</p>
+      </div>
+    );
+  }
+  const offset = parseOffset(params.offset);
 
   const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
   if (params.action) query.set("action", params.action);
 
   const [page, chain] = await Promise.all([
-    safeJson<AuditEventPage>(`/audit/events?${query.toString()}`),
-    safeJson<ChainVerification>("/audit/verify"),
+    serverJson<AuditEventPage>(`/audit/events?${query.toString()}`),
+    serverJson<ChainVerification>("/audit/verify"),
   ]);
 
   if (page === null) {
     return (
       <div className="page">
         <h1 className="page-title">Denetim İzi</h1>
-        <p className="mt-2 text-sm text-danger">
-          Denetim izi görüntülenemedi. Bu sayfa yalnızca sahip, uyum uzmanı ve denetçi
-          rollerine açıktır.
-        </p>
+        <div className="mt-2">
+          <LoadFailed what="Denetim izi" />
+        </div>
       </div>
     );
   }
 
   const shown = page.items.length;
-  const hasPrev = offset > 0;
-  const hasNext = offset + shown < page.total;
   const linkFor = (nextOffset: number) => {
     const next = new URLSearchParams();
     if (params.action) next.set("action", params.action);
@@ -87,8 +76,14 @@ export default async function AuditPage({
       </div>
 
       {/* Zincir bütünlüğü: trigger'ı aşan bir müdahale bile burada yakalanır. */}
-      {chain !== null && (
+      {chain === null ? (
+        <div role="alert" className="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+          <strong className="font-semibold">Zincir bütünlüğü denetlenemedi.</strong> Kayıtların bozulmadığı şu an
+          doğrulanmış değil; sayfayı yenileyin.
+        </div>
+      ) : (
         <div
+          role={chain.ok ? "status" : "alert"}
           className={`rounded-card border bg-surface p-4 text-sm ${
             chain.ok ? "border-success/40 bg-success-soft text-success" : "border-danger/40 bg-danger-soft text-danger"
           }`}
@@ -96,7 +91,7 @@ export default async function AuditPage({
           {chain.ok ? (
             <>
               <strong className="font-semibold">Zincir bütünlüğü doğrulandı.</strong>{" "}
-              {chain.events_checked} olay baştan yeniden hesaplandı; kurcalama izi yok.
+              {chain.events_checked} olay baştan yeniden hesaplandı; satırlar arasında kopukluk ya da değişiklik yok.
             </>
           ) : (
             <>
@@ -172,7 +167,7 @@ export default async function AuditPage({
               >
                 <span className="font-mono text-muted tabular-nums">#{event.seq}</span>
                 <span className="font-mono whitespace-nowrap text-muted tabular-nums">
-                  {formatDate(event.occurred_at)}
+                  {formatTimestamp(event.occurred_at)}
                 </span>
                 <span className="col-span-2 text-fg lg:col-span-1">
                   {event.actor_label ?? (event.actor_user_id ? "Kullanıcı" : "Sistem")}
@@ -204,20 +199,7 @@ export default async function AuditPage({
           </ol>
         )}
 
-        {(hasPrev || hasNext) && (
-          <nav aria-label="Sayfalar" className="mt-4 flex gap-3 text-sm">
-            {hasPrev && (
-              <Link href={linkFor(Math.max(0, offset - PAGE_SIZE))} className="btn-quiet">
-                ← Önceki
-              </Link>
-            )}
-            {hasNext && (
-              <Link href={linkFor(offset + PAGE_SIZE)} className="btn-quiet">
-                Sonraki →
-              </Link>
-            )}
-          </nav>
-        )}
+        <Pager offset={offset} shown={shown} total={page.total} pageSize={PAGE_SIZE} hrefFor={linkFor} />
       </div>
     </div>
   );

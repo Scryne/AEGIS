@@ -5,6 +5,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 export function AdverseMediaBetaToggle({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -20,7 +22,7 @@ export function AdverseMediaBetaToggle({ enabled }: { enabled: boolean }) {
         body: JSON.stringify({ enabled: !enabled }),
       });
       if (!res.ok) {
-        setError("Beta durumu değiştirilemedi.");
+        setError(await apiError(res, "Beta durumu değiştirilemedi."));
         return;
       }
       router.refresh();

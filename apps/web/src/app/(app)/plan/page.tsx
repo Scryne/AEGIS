@@ -4,6 +4,7 @@
 // reddedilir, bu yüzden "kalan" sayısı ve durum en üstte, sade dille durur.
 
 import { AdverseMediaBetaToggle } from "@/components/adverse-media-beta-toggle";
+import { LoadFailed } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
 
@@ -78,18 +79,18 @@ export default async function PlanPage() {
     serverFetch("/adverse-media/beta"),
   ]);
   const u = res.ok ? ((await res.json()) as Usage) : null;
-  const beta = betaRes.ok ? ((await betaRes.json()) as { enabled: boolean }).enabled : false;
+  const beta = betaRes.ok ? ((await betaRes.json()) as { enabled: boolean }).enabled : null;
   const canStatements = user.role !== "analyst";
   const stRes = canStatements ? await serverFetch("/billing/statements") : null;
-  const statements = stRes?.ok ? ((await stRes.json()) as Statement[]) : [];
+  const statements = stRes?.ok ? ((await stRes.json()) as Statement[]) : null;
 
   if (u === null) {
     return (
       <div className="page">
         <h1 className="page-title">Plan ve kullanım</h1>
-        <p className="mt-4 rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-          Kullanım bilgisi yüklenemedi. Sayfayı yenileyin; sorun sürerse API&apos;nin çalıştığını
-          kontrol edin.
+        <p role="alert" className="mt-4 rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+          Kullanım bilgisi yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize
+          haber verin.
         </p>
       </div>
     );
@@ -122,6 +123,12 @@ export default async function PlanPage() {
           {u.plan.overage_allowed
             ? " Hak dolduktan sonra tarama sürer, aşım ayrıca faturalanır."
             : " Hak dolunca yeni tarama başlatılamaz; toplu işleri buna göre planlayın."}
+        </p>
+      )}
+
+      {u.warning === "overage" && !u.blocked && (
+        <p role="status" className="rounded-card border border-warning bg-warning/10 p-4 text-sm text-fg">
+          Dahil sorgu hakkı doldu; tarama sürüyor. Bu ay {sayi(u.overage_queries)} sorgu ayrıca faturalanacak.
         </p>
       )}
 
@@ -191,7 +198,11 @@ export default async function PlanPage() {
           <p className="mt-1 text-xs text-muted">
             Her ayın kullanımı ay bitince dondurulur ve sonradan değişmez. Tutar ve tahsilat sözleşmenizdedir.
           </p>
-          {statements.length === 0 ? (
+          {statements === null ? (
+            <div className="mt-3">
+              <LoadFailed what="Kapanmış dönemler" />
+            </div>
+          ) : statements.length === 0 ? (
             <p className="mt-3 text-sm text-muted">Henüz kapanmış dönem yok.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
@@ -228,7 +239,7 @@ export default async function PlanPage() {
 
       {user.role === "owner" && (
         <section aria-label="Beta özellikler" className="panel p-5">
-          <AdverseMediaBetaToggle enabled={beta} />
+          {beta === null ? <LoadFailed what="Beta durumu" /> : <AdverseMediaBetaToggle enabled={beta} />}
         </section>
       )}
     </div>

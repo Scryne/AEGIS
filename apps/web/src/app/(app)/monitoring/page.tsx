@@ -7,8 +7,10 @@ import { MonitoringPreferences, type NotificationPrefs } from "@/components/moni
 import Link from "next/link";
 
 import { MonitoringAck } from "@/components/monitoring-ack";
+import { LoadFailed, Pager, parseOffset } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { formatDateTime, formatTimestamp } from "@/lib/tarih";
 
 export const metadata = { title: "İzleme" };
 
@@ -23,6 +25,9 @@ interface MonitoringRun {
 }
 
 export const dynamic = "force-dynamic";
+
+const PAGE_SIZE = 50;
+const FAILURES_SHOWN = 20;
 
 interface AlertItem {
   kind: "new_match" | "removed_confirmed" | "topics_changed";
@@ -76,20 +81,22 @@ const KIND_TONE: Record<AlertItem["kind"], string> = {
 export default async function MonitoringPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; offset?: string }>;
 }) {
   const user = await getCurrentUser();
   const params = await searchParams;
   const status = params.status === "acknowledged" ? "acknowledged" : params.status === "all" ? "" : "open";
-  const query = new URLSearchParams({ limit: "100" });
+  const offset = parseOffset(params.offset);
+  const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
   if (status) query.set("status", status);
   const [res, runsRes, prefsRes] = await Promise.all([
     serverFetch(`/monitoring/alerts?${query}`),
     serverFetch("/monitoring/runs?limit=1"),
     serverFetch("/monitoring/notifications"),
   ]);
-  const data = res.ok ? ((await res.json()) as { items: Alert[]; open_count: number }) : null;
-  const lastRun = runsRes.ok ? ((await runsRes.json()) as { items: MonitoringRun[] }).items[0] : undefined;
+  const data = res.ok ? ((await res.json()) as { items: Alert[]; total: number; open_count: number }) : null;
+  const runs = runsRes.ok ? ((await runsRes.json()) as { items: MonitoringRun[] }).items : null;
+  const lastRun = runs?.[0];
   const prefs = prefsRes.ok ? ((await prefsRes.json()) as NotificationPrefs) : null;
   const canEditPrefs = user.role === "owner" || user.role === "compliance_officer";
   const canAck = user.role !== "auditor";
@@ -121,13 +128,17 @@ export default async function MonitoringPage({
           <strong className="font-semibold">{lastRun.failed} varlık son koşuda taranamadı.</strong>{" "}
           Bu varlıklar için sonuç YOK, temiz değil. Sonraki koşu yeniden dener.
           <ul className="mt-2 space-y-0.5">
-            {lastRun.failures.slice(0, 5).map((f) => (
+            {lastRun.failures.slice(0, FAILURES_SHOWN).map((f) => (
               <li key={f.entity_id}>
                 <Link href={`/entities/${f.entity_id}`} className="underline underline-offset-2">
                   {f.entity_name}
                 </Link>
+                {f.reason && ` · ${f.reason}`}
               </li>
             ))}
+            {lastRun.failed > Math.min(lastRun.failures.length, FAILURES_SHOWN) && (
+              <li>ve {lastRun.failed - Math.min(lastRun.failures.length, FAILURES_SHOWN)} varlık daha.</li>
+            )}
           </ul>
         </div>
       )}
@@ -147,8 +158,8 @@ export default async function MonitoringPage({
       </nav>
 
       {data === null ? (
-        <p className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-          Alarmlar yüklenemedi. Sayfayı yenileyin; sorun sürerse API'nin çalıştığını kontrol edin.
+        <p role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+          Alarmlar yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize haber verin.
         </p>
       ) : data.items.length === 0 ? (
         <div className="panel p-8 text-center">
@@ -172,7 +183,7 @@ export default async function MonitoringPage({
                     {alert.entity_name ?? "(silinmiş kayıt)"}
                   </Link>
                 </div>
-                <span className="text-xs text-muted">{new Date(alert.created_at).toLocaleString("tr-TR")}</span>
+                <span className="text-xs text-muted">{formatTimestamp(alert.created_at)}</span>
               </div>
               <ul className="space-y-2">
                 {alert.items.map((item) => (
@@ -216,7 +227,7 @@ export default async function MonitoringPage({
               </div>
               {alert.status === "acknowledged" ? (
                 <p className="text-xs text-muted">
-                  Görüldü · {alert.acknowledged_at ? new Date(alert.acknowledged_at).toLocaleString("tr-TR") : ""} ·{" "}
+                  Görüldü · {formatTimestamp(alert.acknowledged_at)} ·{" "}
                   {alert.acknowledge_note}
                 </p>
               ) : (
@@ -226,16 +237,27 @@ export default async function MonitoringPage({
           ))}
         </ul>
       )}
+      {data !== null && (
+        <Pager
+          offset={offset}
+          shown={data.items.length}
+          total={data.total}
+          pageSize={PAGE_SIZE}
+          hrefFor={(next) => `/monitoring?status=${current}${next > 0 ? `&offset=${next}` : ""}`}
+        />
+      )}
       </div>
       <aside className="min-w-0 space-y-6">
         <section className="panel p-5">
           <h2 className="eyebrow mb-3">Son koşu</h2>
-          {lastRun ? (
+          {runs === null ? (
+            <LoadFailed what="Son koşu" />
+          ) : lastRun ? (
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div className="col-span-2">
                 <dt className="text-xs text-muted">Zaman</dt>
                 <dd className="font-mono text-fg">
-                  {new Date(lastRun.started_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}
+                  {formatDateTime(lastRun.started_at)}
                 </dd>
               </div>
               <div>
@@ -259,7 +281,14 @@ export default async function MonitoringPage({
             <p className="text-sm text-muted">Henüz koşu yok. İlk gece koşusundan sonra burada görünür.</p>
           )}
         </section>
-        {prefs && <MonitoringPreferences initial={prefs} canEdit={canEditPrefs} />}
+        {prefs !== null ? (
+          <MonitoringPreferences initial={prefs} canEdit={canEditPrefs} />
+        ) : (
+          <section className="panel p-5">
+            <h2 className="eyebrow mb-3">E-posta bildirimi</h2>
+            <LoadFailed what="Bildirim tercihleri" />
+          </section>
+        )}
       </aside>
       </div>
     </div>

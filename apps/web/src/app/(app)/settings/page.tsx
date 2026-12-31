@@ -1,13 +1,15 @@
-// Ayarlar: kiracının tarama eşik bandı (sahip ve uyum uzmanı değiştirir, gerekçesi denetim izine
+// Ayarlar: kiracının tarama eşik bandı (sahip ve uyum görevlisi değiştirir, gerekçesi denetim izine
 // girer), ekip ve rolleri, kendi ekranı olan ayarlara yönlendirme. Okuma bütün rollere açıktır;
 // yazma yetkisi API'de (RequireSettingsWrite) ayrıca kapılıdır.
 
 import Link from "next/link";
 
+import { LoadFailed } from "@/components/notices";
 import { TeamManager, type TeamMember } from "@/components/team-manager";
 import { ThresholdSettings, type Thresholds } from "@/components/threshold-settings";
-import { serverFetch } from "@/lib/server/backend";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser, ROLE_LABELS, type Role } from "@/lib/server/user";
+import { formatDateTime } from "@/lib/tarih";
 
 export const metadata = { title: "Ayarlar" };
 
@@ -34,21 +36,7 @@ interface AuditEvent {
   object_id: string | null;
 }
 
-async function safeJson<T>(path: string): Promise<T | null> {
-  const res = await serverFetch(path);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
-
 const ROLE_ORDER: Role[] = ["owner", "compliance_officer", "analyst", "auditor"];
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString("tr-TR", {
-    timeZone: "Europe/Istanbul",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 const band = (v?: Partial<Thresholds>) =>
   v
@@ -63,10 +51,10 @@ export default async function SettingsPage() {
   const canReadAudit = user.role !== "analyst";
 
   const [settings, members, history] = await Promise.all([
-    safeJson<Setting[]>("/settings"),
-    safeJson<Member[]>("/members"),
+    serverJson<Setting[]>("/settings"),
+    serverJson<Member[]>("/members"),
     canReadAudit
-      ? safeJson<{ items: AuditEvent[] }>(
+      ? serverJson<{ items: AuditEvent[] }>(
           `/audit/events?${new URLSearchParams({ action: "tenant_setting.update", object_id: THRESHOLD_KEY, limit: "8" })}`,
         )
       : Promise.resolve(null),
@@ -88,7 +76,7 @@ export default async function SettingsPage() {
     {
       href: "/plan",
       title: "Olumsuz haber (beta)",
-      text: "Kiracı için açma ve kapatma; yalnız sahip değiştirir.",
+      text: "Kurum için açma ve kapatma; yalnız sahip değiştirir.",
       roles: ["owner", "compliance_officer", "auditor"],
     },
     {
@@ -118,7 +106,7 @@ export default async function SettingsPage() {
             <p className="mt-1 max-w-prose text-xs text-muted">
               Eşleşme skoru adayın hangi kuyruğa düşeceğini belirler. Bant yalnız sonraki taramaları etkiler;
               geçmiş taramalar kendi bantlarıyla kayıtlıdır.{" "}
-              {stored ? "Kurumunuza özel bant geçerli." : "Şu an motor varsayılanı geçerli."}
+              {settings === null ? null : stored ? "Kurumunuza özel bant geçerli." : "Şu an motor varsayılanı geçerli."}
             </p>
           </div>
           {canReadAudit && (
@@ -127,10 +115,18 @@ export default async function SettingsPage() {
             </Link>
           )}
         </div>
-        <ThresholdSettings initial={thresholds} canEdit={canEdit} />
+        {settings === null ? (
+          <LoadFailed what="Geçerli eşik bandı" />
+        ) : (
+          <ThresholdSettings
+            key={Object.values(thresholds).join(":")}
+            initial={thresholds}
+            canEdit={canEdit}
+          />
+        )}
         {!canEdit && (
           <p className="text-xs text-muted">
-            Eşik bandını sahip ve uyum uzmanı değiştirir; rolünüz ({ROLE_LABELS[user.role]}) bu ayarı yalnız
+            Eşik bandını sahip ve uyum görevlisi değiştirir; rolünüz ({ROLE_LABELS[user.role]}) bu ayarı yalnız
             görür.
           </p>
         )}
@@ -143,7 +139,7 @@ export default async function SettingsPage() {
           </h2>
           {members === null ? (
             <p role="alert" className="mt-3 text-sm text-danger">
-              Ekip listesi yüklenemedi. Sayfayı yenileyin; sürerse sunucu kaydına bakın.
+              Ekip listesi yüklenemedi. Sayfayı yenileyin; sürerse sistem yöneticinize haber verin.
             </p>
           ) : (
             <TeamManager members={sortedMembers} currentUserId={user.id} canManage={user.role === "owner"} />
@@ -187,13 +183,13 @@ export default async function SettingsPage() {
               Değişiklik geçmişi yüklenemedi.
             </p>
           ) : history.items.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">Eşik bandı hiç değiştirilmedi; motor varsayılanı kullanılıyor.</p>
+            <p className="mt-3 text-sm text-muted">Eşik bandı hiç değiştirilmedi.</p>
           ) : (
             <ol className="mt-3 divide-y divide-border">
               {history.items.map((e) => (
                 <li key={e.id} className="grid gap-1 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
                   <div className="font-mono text-xs text-muted tabular-nums">
-                    #{e.seq} · {formatDate(e.occurred_at)}
+                    #{e.seq} · {formatDateTime(e.occurred_at)}
                   </div>
                   <div className="min-w-0 text-sm">
                     <div className="text-fg">

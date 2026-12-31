@@ -6,6 +6,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 export function MonitoringAck({ alertId }: { alertId: string }) {
   const router = useRouter();
   const [note, setNote] = useState("");
@@ -27,7 +29,7 @@ export function MonitoringAck({ alertId }: { alertId: string }) {
         body: JSON.stringify({ note: note.trim() }),
       });
       if (!res.ok) {
-        setError("Alarm kaydedilemedi.");
+        setError(await apiError(res, "Alarm kaydedilemedi."));
         return;
       }
       router.refresh();
@@ -47,6 +49,7 @@ export function MonitoringAck({ alertId }: { alertId: string }) {
         id={`not-${alertId}`}
         value={note}
         onChange={(e) => setNote(e.target.value)}
+        maxLength={2000}
         placeholder="Ne yapıldı? (ör. eşleşme incelemeye alındı)"
         className="field min-w-0 flex-1"
       />

@@ -7,6 +7,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { formatTimestamp } from "@/lib/tarih";
+
 export interface ScoreFactor {
   code: string;
   label: string;
@@ -186,7 +188,7 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
                 <span className="text-right font-mono tabular-nums text-fg">{item.score}</span>
                 <span className="text-fg">{item.band_label}</span>
                 <span className="text-muted">
-                  {new Date(item.created_at).toLocaleString("tr-TR")} · {REASON_LABELS[item.reason] ?? item.reason}
+                  {formatTimestamp(item.created_at)} · {REASON_LABELS[item.reason] ?? item.reason}
                 </span>
               </li>
             ))}

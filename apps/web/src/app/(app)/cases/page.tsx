@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 
+import { Pager, parseOffset } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
 import {
   SEVERITY_TONE,
@@ -16,10 +17,13 @@ import {
   type CaseSummary,
   type Member,
 } from "@/lib/cases";
+import { formatDay } from "@/lib/tarih";
 
 export const metadata = { title: "Vakalar" };
 
 export const dynamic = "force-dynamic";
+
+const PAGE_SIZE = 50;
 
 const VIEWS = [
   { key: "open", label: "Açık", query: { status: "open" } },
@@ -34,17 +38,20 @@ type ViewKey = (typeof VIEWS)[number]["key"];
 export default async function CasesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; offset?: string }>;
 }) {
   const params = await searchParams;
   const view: ViewKey = VIEWS.some((v) => v.key === params.view) ? (params.view as ViewKey) : "open";
   const current = VIEWS.find((v) => v.key === view)!;
+  const offset = parseOffset(params.offset);
   const [res, membersRes] = await Promise.all([
-    serverFetch(`/cases?${new URLSearchParams({ ...current.query, limit: "200" })}`),
+    serverFetch(
+      `/cases?${new URLSearchParams({ ...current.query, limit: String(PAGE_SIZE), offset: String(offset) })}`,
+    ),
     serverFetch("/members"),
   ]);
-  const data = res.ok ? ((await res.json()) as { items: CaseRow[]; summary: CaseSummary }) : null;
-  const members = membersRes.ok ? ((await membersRes.json()) as Member[]) : [];
+  const data = res.ok ? ((await res.json()) as { items: CaseRow[]; total: number; summary: CaseSummary }) : null;
+  const members = membersRes.ok ? ((await membersRes.json()) as Member[]) : null;
 
   const tiles = data
     ? [
@@ -78,23 +85,23 @@ export default async function CasesPage({
         <p className="mt-1 max-w-prose text-sm text-muted">
           Karar gerektiren her konu bir vakadır. Yaptırım alarmı vakayı kendisi açar ve
           sıkılaştırılmış inceleme (EDD) listesini ekler; diğer vakalar varlık sayfasından açılır.
-          Onay ve kapanış uyum uzmanınındır; her adım denetim izine yazılır.
+          Onay ve kapanış uyum görevlisinindir; her adım denetim izine yazılır.
         </p>
       </div>
 
       {data && (
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <nav aria-label="Vaka özeti" className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {tiles.map((t) => (
             <Link
               key={t.label}
               href={t.href}
               className="panel px-4 py-3 hover:border-primary"
             >
-              <dt className="text-xs text-muted">{t.label}</dt>
-              <dd className={`mt-1 font-mono text-2xl tabular-nums ${t.tone}`}>{t.value}</dd>
+              <span className="block text-xs text-muted">{t.label}</span>
+              <span className={`mt-1 block font-mono text-2xl tabular-nums ${t.tone}`}>{t.value}</span>
             </Link>
           ))}
-        </dl>
+        </nav>
       )}
 
       <nav aria-label="Vaka görünümü" className="flex gap-1 overflow-x-auto">
@@ -114,7 +121,7 @@ export default async function CasesPage({
 
       {data === null ? (
         <p role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-          Vakalar yüklenemedi. Sayfayı yenileyin; sorun sürerse API&apos;nin çalıştığını kontrol edin.
+          Vakalar yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize haber verin.
         </p>
       ) : data.items.length === 0 ? (
         <div className="panel p-8 text-center">
@@ -159,7 +166,7 @@ export default async function CasesPage({
                   {c.status === "approved" || c.status === "closed" ? (
                     <span className="text-muted">
                       {c.status === "closed" ? "Kapandı" : "Onaylandı"}{" "}
-                      {c.decided_at ? new Date(c.decided_at).toLocaleDateString("tr-TR") : ""}
+                      {c.decided_at ? formatDay(c.decided_at) : ""}
                     </span>
                   ) : (
                     <span className={c.overdue ? "font-medium text-danger" : "text-muted"}>
@@ -171,6 +178,15 @@ export default async function CasesPage({
             </li>
           ))}
         </ul>
+      )}
+      {data !== null && (
+        <Pager
+          offset={offset}
+          shown={data.items.length}
+          total={data.total}
+          pageSize={PAGE_SIZE}
+          hrefFor={(next) => `/cases?view=${view}${next > 0 ? `&offset=${next}` : ""}`}
+        />
       )}
     </div>
   );

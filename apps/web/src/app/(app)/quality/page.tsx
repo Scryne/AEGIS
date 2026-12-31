@@ -1,6 +1,6 @@
 // Eşleşme kalitesi (E3.6): insan kararlarından yanlış pozitif ve inceleme oranı, işaretleme
 // isabeti, eşik taraması ve önerisi, olumsuz haber isabeti, haftalık eğilim. Eşiği bu sayfa
-// değiştirmez; öneri uyum uzmanının kararıdır.
+// değiştirmez; öneri uyum görevlisinin kararıdır.
 
 import Link from "next/link";
 
@@ -8,6 +8,7 @@ import { QualitySnapshotButton } from "@/components/quality-snapshot";
 import { QualitySweep } from "@/components/quality-sweep";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { formatDay } from "@/lib/tarih";
 
 export const metadata = { title: "Eşleşme Kalitesi" };
 
@@ -58,7 +59,7 @@ export default async function QualityPage() {
     return (
       <div className="page">
         <h1 className="page-title">Eşleşme kalitesi</h1>
-        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum uzmanı ve denetçiye açıktır.</p>
+        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum görevlisi ve denetçiye açıktır.</p>
       </div>
     );
   }
@@ -82,7 +83,7 @@ export default async function QualityPage() {
         <div>
           <h1 className="page-title">Eşleşme kalitesi</h1>
           <p className="mt-1 max-w-prose text-sm text-muted">
-            Ölçüm, analistlerinizin eşleşme kararlarından çıkar: onaylanan gerçek eşleşme, elenen yanlış
+            Ölçüm, ekibinizin eşleşme kararlarından çıkar: onaylanan gerçek eşleşme, elenen yanlış
             pozitiftir. Motorun kendiliğinden elediği adayların doğrusu bilinmez, ölçüme girmez. Her yeni karar
             bir sonraki ölçümü besler.
           </p>
@@ -159,7 +160,7 @@ export default async function QualityPage() {
                 {q.history.map((h) => (
                   <tr key={h.id}>
                     <td className="py-1.5 font-sans text-muted">
-                      {new Date(h.created_at).toLocaleDateString("tr-TR")} · {REASON[h.reason] ?? h.reason}
+                      {formatDay(h.created_at)} · {REASON[h.reason] ?? h.reason}
                     </td>
                     <td className="py-1.5 text-right">{h.label_count}</td>
                     <td className="py-1.5 text-right">{pct(h.metrics.false_positive_rate)}</td>

@@ -2,6 +2,7 @@
 
 import { notFound } from "next/navigation";
 
+import { UnreadableRecord, unreadableMessage } from "@/components/notices";
 import { SibEditor } from "@/components/sib-editor";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
@@ -17,6 +18,10 @@ export default async function SibDraftPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const [taslakRes, kodlarRes] = await Promise.all([serverFetch(`/sib-drafts/${id}`), serverFetch("/sib/kodlar")]);
   if (taslakRes.status === 404 || taslakRes.status === 422) notFound();
+  if (!taslakRes.ok) {
+    const message = await unreadableMessage(taslakRes);
+    if (message !== null) return <UnreadableRecord message={message} backHref="/sib" backLabel="ŞİB taslakları" />;
+  }
   if (!taslakRes.ok || !kodlarRes.ok) throw new Error("ŞİB taslağı yüklenemedi.");
   const detay = (await taslakRes.json()) as SibDetay;
   const kodlar = (await kodlarRes.json()) as SibKodlar;

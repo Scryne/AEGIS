@@ -7,6 +7,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
+import { apiError } from "@/lib/api-error";
 import {
   ACTION_LABELS,
   REASON_ACTIONS,
@@ -14,6 +15,7 @@ import {
   type ChecklistItem,
   type Member,
 } from "@/lib/cases";
+import { dateInputValue } from "@/lib/tarih";
 
 async function send(url: string, method: string, body: unknown): Promise<string | null> {
   try {
@@ -23,8 +25,7 @@ async function send(url: string, method: string, body: unknown): Promise<string 
       body: JSON.stringify(body),
     });
     if (res.ok) return null;
-    const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    return data?.error?.message ?? "İşlem kaydedilemedi.";
+    return await apiError(res, "İşlem kaydedilemedi.");
   } catch {
     return "Sunucuya ulaşılamadı.";
   }
@@ -87,6 +88,8 @@ export function CaseActions({
   }
 
   function choose(action: CaseAction) {
+    // Gerekçe seçilen eyleme aittir; eylem değişince önceki metin başka karara yapışmasın.
+    if (action !== pending) setReason("");
     if (REASON_ACTIONS.includes(action)) {
       setPending(action);
       return;
@@ -128,6 +131,7 @@ export function CaseActions({
             rows={3}
             required
             minLength={10}
+            maxLength={4000}
             placeholder="Ne incelendi, hangi kanıta dayanıyor? (en az 10 karakter)"
             className="field"
           />
@@ -172,14 +176,17 @@ export function CaseAssign({
 }: {
   caseId: string;
   assignee: string | null;
-  members: Member[];
+  members: Member[] | null;
   canDue: boolean;
   dueAt: string | null;
 }) {
   const { busy, error, run } = useSubmit();
+  // Kayıt reddedilirse seçim kutusu eski atamaya döner; ekranda kaydedilmemiş bir ad kalmaz.
+  const [picked, setPicked] = useState<string | null>(null);
   const assignId = useId();
+  const known = members === null || assignee === null || members.some((m) => m.user_id === assignee);
   const dueId = useId();
-  const [due, setDue] = useState(dueAt ? dueAt.slice(0, 10) : "");
+  const [due, setDue] = useState(dateInputValue(dueAt));
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -189,20 +196,30 @@ export function CaseAssign({
         </label>
         <select
           id={assignId}
-          defaultValue={assignee ?? ""}
-          disabled={busy}
-          onChange={(e) =>
-            void run(`/api/v1/cases/${caseId}/assignee`, "PUT", { user_id: e.target.value || null })
-          }
+          value={picked ?? assignee ?? ""}
+          disabled={busy || members === null}
+          onChange={async (e) => {
+            const next = e.target.value;
+            setPicked(next);
+            if (!(await run(`/api/v1/cases/${caseId}/assignee`, "PUT", { user_id: next || null }))) setPicked(null);
+          }}
           className="field"
         >
           <option value="">Atanmadı</option>
-          {members.map((m) => (
+          {!known && <option value={assignee ?? ""}>Ekipten çıkarılmış üye</option>}
+          {members === null && assignee !== null && <option value={assignee}>Ad yüklenemedi</option>}
+          {(members ?? []).map((m) => (
             <option key={m.user_id} value={m.user_id}>
               {m.full_name ?? m.email}
+              {m.role === "auditor" ? " (denetçi, yalnız okur)" : ""}
             </option>
           ))}
         </select>
+        {members === null && (
+          <p role="alert" className="text-xs text-danger">
+            Ekip listesi yüklenemedi; atama için sayfayı yenileyin.
+          </p>
+        )}
       </div>
       {canDue && (
         <form
@@ -296,6 +313,7 @@ function EddRow({ caseId, item, editable }: { caseId: string; item: ChecklistIte
             value={note}
             onChange={(e) => setNote(e.target.value)}
             required
+            maxLength={2000}
             placeholder="Ne yapıldı, kanıt nerede?"
             className="field min-w-0 flex-1"
           />
@@ -305,6 +323,16 @@ function EddRow({ caseId, item, editable }: { caseId: string; item: ChecklistIte
             className="btn-primary"
           >
             Kaydet
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNote(item.note ?? "");
+              setEditing(false);
+            }}
+            className="px-3 py-1.5 text-sm text-muted hover:text-fg"
+          >
+            Vazgeç
           </button>
         </form>
       )}
@@ -357,6 +385,7 @@ export function CaseCommentForm({ caseId }: { caseId: string }) {
         rows={2}
         required
         minLength={2}
+        maxLength={4000}
         placeholder="Not ekleyin (silinmez, düzenlenmez)"
         className="field"
       />
@@ -466,6 +495,7 @@ export function CaseCreate({ entityId }: { entityId: string }) {
           value={note}
           onChange={(e) => setNote(e.target.value)}
           rows={2}
+          maxLength={4000}
           className="field"
         />
       </div>

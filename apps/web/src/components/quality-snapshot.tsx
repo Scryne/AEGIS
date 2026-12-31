@@ -5,6 +5,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 export function QualitySnapshotButton() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -19,7 +21,7 @@ export function QualitySnapshotButton() {
           setError(null);
           try {
             const res = await fetch("/api/v1/quality/matching/snapshot", { method: "POST" });
-            if (!res.ok) setError("Ölçüm kaydedilemedi.");
+            if (!res.ok) setError(await apiError(res, "Ölçüm kaydedilemedi."));
             else router.refresh();
           } catch {
             setError("Sunucuya ulaşılamadı.");

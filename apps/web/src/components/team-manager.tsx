@@ -27,7 +27,7 @@ interface InviteResult {
 
 const ROLES: { value: TeamRole; label: string; hint: string }[] = [
   { value: "owner", label: "Sahip", hint: "Tam yetki; ekibi ve planı yönetir." },
-  { value: "compliance_officer", label: "Uyum Uzmanı", hint: "Tarar, eşleşmeye karar verir, rapor ve ŞİB hazırlar." },
+  { value: "compliance_officer", label: "Uyum Görevlisi", hint: "Tarar, eşleşmeye karar verir, rapor ve ŞİB hazırlar." },
   { value: "analyst", label: "Analist", hint: "Dosya hazırlar ve tarar; karar veremez." },
   { value: "auditor", label: "Denetçi", hint: "Her şeyi okur, hiçbir şeyi değiştiremez." },
 ];
@@ -42,7 +42,7 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
 }
 
 function InviteNotice({ result, onClose }: { result: InviteResult; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   const who = result.member.full_name ?? result.member.email;
   return (
     <div role="status" className="space-y-2 rounded-md border border-border bg-subtle p-3 text-sm">
@@ -70,13 +70,24 @@ function InviteNotice({ result, onClose }: { result: InviteResult; onClose: () =
             <button
               type="button"
               className="btn-quiet"
-              onClick={() => {
-                void navigator.clipboard?.writeText(result.invite_link ?? "").then(() => setCopied(true));
+              onClick={async () => {
+                // Pano yalnız https ya da localhost'ta vardır; yoksa bağlantı elle kopyalanır.
+                try {
+                  await navigator.clipboard.writeText(result.invite_link ?? "");
+                  setCopied("yes");
+                } catch {
+                  setCopied("failed");
+                }
               }}
             >
-              {copied ? "Kopyalandı" : "Kopyala"}
+              {copied === "yes" ? "Kopyalandı" : "Kopyala"}
             </button>
           </div>
+          {copied === "failed" && (
+            <p role="alert" className="text-xs text-danger">
+              Panoya kopyalanamadı; bağlantıyı seçip elle kopyalayın.
+            </p>
+          )}
         </>
       )}
       <button type="button" onClick={onClose} className="inline-flex min-h-6 items-center text-xs text-muted underline">
@@ -420,8 +431,8 @@ export function TeamManager({
         <>
           <InviteForm onDone={setNotice} />
           <p className="text-xs text-muted">
-            Davet edilen kişi bağlantıyla parolasını belirler. Rol değişikliği üyenin bir sonraki oturum yenilemesinde
-            geçerli olur; çıkarılan üyenin oturumları hemen kapanır. Her davet, rol değişikliği ve çıkarma denetim
+            Davet edilen kişi bağlantıyla parolasını belirler. Rol değişikliği üyenin bir sonraki işleminde geçerli
+            olur; çıkarılan üyenin oturumları hemen kapanır. Her davet, rol değişikliği ve çıkarma denetim
             izine girer.
           </p>
         </>

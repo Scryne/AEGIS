@@ -22,7 +22,7 @@ async function call(url: string, method: string, body?: unknown) {
 }
 
 function SecretOnce({ label, value, onDone }: { label: string; value: string; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   return (
     <div role="status" className="space-y-2 rounded-md border border-warning bg-warning/10 p-3">
       <p className="text-sm font-medium text-fg">{label} — yalnız şimdi gösteriliyor</p>
@@ -33,19 +33,24 @@ function SecretOnce({ label, value, onDone }: { label: string; value: string; on
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
-              setCopied(true);
+              setCopied("yes");
             } catch {
-              setCopied(false);
+              setCopied("failed");
             }
           }}
           className="rounded-md border border-border bg-surface px-3 py-1 text-xs font-medium text-fg"
         >
-          {copied ? "Kopyalandı" : "Kopyala"}
+          {copied === "yes" ? "Kopyalandı" : "Kopyala"}
         </button>
         <button type="button" onClick={onDone} className="px-3 py-1 text-xs text-muted hover:text-fg">
           Kaydettim, kapat
         </button>
       </div>
+      {copied === "failed" && (
+        <p role="alert" className="text-xs text-danger">
+          Panoya kopyalanamadı; metni seçip elle kopyalayın.
+        </p>
+      )}
     </div>
   );
 }
@@ -104,6 +109,7 @@ export function ApiKeyCreate() {
           onChange={(e) => setName(e.target.value)}
           required
           minLength={2}
+          maxLength={100}
           placeholder="ör. ERP müşteri kabul"
           className="field"
         />
@@ -153,6 +159,7 @@ export function ApiKeyRevoke({ keyId, name }: { keyId: string; name: string }) {
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (!confirm) {
     return (
       <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-6 items-center text-xs text-danger underline">
@@ -168,8 +175,13 @@ export function ApiKeyRevoke({ keyId, name }: { keyId: string; name: string }) {
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await call(`/api/v1/api-keys/${keyId}`, "DELETE");
+          setError(null);
+          const r = await call(`/api/v1/api-keys/${keyId}`, "DELETE");
           setBusy(false);
+          if (!r.ok) {
+            setError(`${r.message} Anahtar hâlâ çalışıyor.`);
+            return;
+          }
           router.refresh();
         }}
         className="rounded border border-danger px-2 py-0.5 font-medium text-danger"
@@ -179,6 +191,11 @@ export function ApiKeyRevoke({ keyId, name }: { keyId: string; name: string }) {
       <button type="button" onClick={() => setConfirm(false)} className="text-muted">
         Vazgeç
       </button>
+      {error !== null && (
+        <span role="alert" className="basis-full text-danger">
+          {error}
+        </span>
+      )}
     </span>
   );
 }
@@ -230,6 +247,7 @@ export function WebhookCreate({ events }: { events: string[] }) {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           required
+          maxLength={500}
           placeholder="https://erp.kurumunuz.com.tr/aegis/webhook"
           className="field font-mono"
         />
@@ -269,7 +287,8 @@ export function WebhookCreate({ events }: { events: string[] }) {
 export function WebhookActions({ id, active }: { id: string; active: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [rotating, setRotating] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
 
   async function run(path: string, method: string, body?: unknown, done?: (d: unknown) => void) {
@@ -278,7 +297,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
     const r = await call(`/api/v1/webhooks/${id}${path}`, method, body);
     setBusy(false);
     if (!r.ok) {
-      setNote(r.message);
+      setNote({ tone: "error", text: r.message ?? "İşlem yapılamadı." });
       return;
     }
     done?.(r.data);
@@ -291,7 +310,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
       <button
         type="button"
         disabled={busy || !active}
-        onClick={() => run("/test", "POST", undefined, () => setNote("Test olayı sıraya alındı; birkaç saniye içinde gönderilir."))}
+        onClick={() => run("/test", "POST", undefined, () => setNote({ tone: "ok", text: "Test olayı sıraya alındı; sonucu aşağıdaki teslim listesinde görünür." }))}
         className="rounded border border-border px-2 py-1 font-medium text-fg disabled:opacity-50"
       >
         Test gönder
@@ -307,14 +326,39 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
       <button
         type="button"
         disabled={busy}
-        onClick={() => run("/rotate-secret", "POST", undefined, (d) => setSecret(String((d as { secret: string }).secret)))}
+        aria-expanded={rotating}
+        onClick={() => setRotating(true)}
         className="rounded border border-border px-2 py-1 font-medium text-fg disabled:opacity-50"
       >
         Sırrı yenile
       </button>
+      {rotating && (
+        <span className="flex basis-full flex-wrap items-center gap-2">
+          <span className="text-fg">Eski sır hemen geçersiz olur; alıcı yeni sırrı girene kadar imza tutmaz.</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run("/rotate-secret", "POST", undefined, (d) => {
+                setRotating(false);
+                setSecret(String((d as { secret: string }).secret));
+              })
+            }
+            className="rounded border border-danger px-2 py-0.5 font-medium text-danger disabled:opacity-50"
+          >
+            Yeni sır üret
+          </button>
+          <button type="button" onClick={() => setRotating(false)} className="text-muted">
+            Vazgeç
+          </button>
+        </span>
+      )}
       {note && (
-        <span role="status" className="text-muted">
-          {note}
+        <span
+          role={note.tone === "error" ? "alert" : "status"}
+          className={note.tone === "error" ? "text-danger" : "text-muted"}
+        >
+          {note.text}
         </span>
       )}
     </div>
@@ -324,19 +368,29 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
 export function Redeliver({ deliveryId }: { deliveryId: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        await call(`/api/v1/webhooks/deliveries/${deliveryId}/redeliver`, "POST");
-        setBusy(false);
-        router.refresh();
-      }}
-      className="text-xs text-primary underline disabled:opacity-50"
-    >
-      Yeniden gönder
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          const r = await call(`/api/v1/webhooks/deliveries/${deliveryId}/redeliver`, "POST");
+          setBusy(false);
+          if (r.ok) router.refresh();
+          else setError(r.message);
+        }}
+        className="text-xs text-primary underline disabled:opacity-50"
+      >
+        Yeniden gönder
+      </button>
+      {error !== null && (
+        <span role="alert" className="block text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </>
   );
 }

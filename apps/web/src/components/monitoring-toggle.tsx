@@ -6,6 +6,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 export function MonitoringToggle({ entityId, monitored }: { entityId: string; monitored: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -21,7 +23,7 @@ export function MonitoringToggle({ entityId, monitored }: { entityId: string; mo
         body: JSON.stringify({ monitored: !monitored }),
       });
       if (!res.ok) {
-        setError("İzleme durumu değiştirilemedi.");
+        setError(await apiError(res, "İzleme durumu değiştirilemedi."));
         return;
       }
       router.refresh();

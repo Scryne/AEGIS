@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 
+import { Pager, parseOffset } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
 import {
@@ -15,12 +16,15 @@ import {
   SORUMLULUK_NOTU,
   type SibOzet,
 } from "@/lib/sib";
+import { formatDateTime } from "@/lib/tarih";
+
+const PAGE_SIZE = 50;
 
 export const metadata = { title: "ŞİB Taslakları" };
 
 export const dynamic = "force-dynamic";
 
-export default async function SibListPage() {
+export default async function SibListPage({ searchParams }: { searchParams: Promise<{ offset?: string }> }) {
   const user = await getCurrentUser();
   if (!(SIB_ROLES as readonly string[]).includes(user.role)) {
     return (
@@ -29,8 +33,9 @@ export default async function SibListPage() {
       </div>
     );
   }
-  const res = await serverFetch("/sib-drafts?limit=200");
-  const data = res.ok ? ((await res.json()) as { items: SibOzet[] }) : null;
+  const offset = parseOffset((await searchParams).offset);
+  const res = await serverFetch(`/sib-drafts?limit=${PAGE_SIZE}&offset=${offset}`);
+  const data = res.ok ? ((await res.json()) as { items: SibOzet[]; total: number }) : null;
 
   return (
     <div className="page space-y-6">
@@ -44,8 +49,8 @@ export default async function SibListPage() {
       </div>
 
       {data === null ? (
-        <p className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-          Taslaklar yüklenemedi. Sayfayı yenileyin; sorun sürerse API&apos;nin çalıştığını kontrol edin.
+        <p role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+          Taslaklar yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize haber verin.
         </p>
       ) : data.items.length === 0 ? (
         <div className="panel p-8 text-center">
@@ -65,7 +70,7 @@ export default async function SibListPage() {
                 </Link>
                 <p className="truncate text-sm text-fg">{t.entity_name}</p>
                 <p className="text-xs text-muted">
-                  Son değişiklik {new Date(t.updated_at).toLocaleString("tr-TR")}
+                  Son değişiklik {formatDateTime(t.updated_at)}
                   {t.export_count > 0 && ` · ${t.export_count} kez dışa aktarıldı`}
                 </p>
               </div>
@@ -83,6 +88,15 @@ export default async function SibListPage() {
             </li>
           ))}
         </ul>
+      )}
+      {data !== null && (
+        <Pager
+          offset={offset}
+          shown={data.items.length}
+          total={data.total}
+          pageSize={PAGE_SIZE}
+          hrefFor={(next) => (next > 0 ? `/sib?offset=${next}` : "/sib")}
+        />
       )}
     </div>
   );

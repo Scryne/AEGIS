@@ -14,12 +14,12 @@ import {
   SOURCE_LABELS,
   STATUS_TONE,
   dueText,
-  formatDateTime,
   memberLabel,
   type CaseDetail,
   type CaseHistoryEvent,
   type Member,
 } from "@/lib/cases";
+import { formatDateTime, formatDay } from "@/lib/tarih";
 
 export const metadata = { title: "Vaka" };
 
@@ -33,14 +33,14 @@ const STATUS_NAMES: Record<string, string> = {
   closed: "Kapandı",
 };
 
-function actorText(e: CaseHistoryEvent, members: Member[]): string {
+function actorText(e: CaseHistoryEvent, members: Member[] | null): string {
   if (e.actor_role === "monitoring") return "İzleme (otomatik)";
   const who = memberLabel(members, e.actor_user_id);
   const role = e.actor_role && e.actor_role in ROLE_LABELS ? ROLE_LABELS[e.actor_role as Role] : e.actor_role;
   return role ? `${who} · ${role}` : who;
 }
 
-function eventText(e: CaseHistoryEvent, detail: CaseDetail, members: Member[]): string {
+function eventText(e: CaseHistoryEvent, detail: CaseDetail, members: Member[] | null): string {
   const p = e.payload;
   switch (e.action) {
     case "case.open":
@@ -53,7 +53,7 @@ function eventText(e: CaseHistoryEvent, detail: CaseDetail, members: Member[]): 
     case "case.assign":
       return `${memberLabel(members, (p.to as string) ?? null)}`;
     case "case.due":
-      return p.to ? new Date(String(p.to)).toLocaleDateString("tr-TR") : "—";
+      return formatDay(p.to ? String(p.to) : null);
     case "case.edd_item": {
       const label = detail.edd_checklist?.find((i) => i.key === p.key)?.label ?? String(p.key);
       return `${p.done ? "Tamamlandı" : "Geri alındı"}: ${label}${p.note ? ` · ${p.note}` : ""}`;
@@ -72,7 +72,7 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error("Vaka yüklenemedi.");
   const c = (await res.json()) as CaseDetail;
-  const members = membersRes.ok ? ((await membersRes.json()) as Member[]) : [];
+  const members = membersRes.ok ? ((await membersRes.json()) as Member[]) : null;
 
   const canWrite = user.role !== "auditor";
   const canDecide = user.role === "owner" || user.role === "compliance_officer";
@@ -177,7 +177,7 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
           </h2>
           <CaseActions caseId={c.id} actions={c.allowed_actions} eddOpen={c.edd && !c.edd_complete} />
           {!canDecide && (
-            <p className="text-xs text-muted">Onay ve kapanış uyum uzmanınındır; siz inceleyip yükseltebilirsiniz.</p>
+            <p className="text-xs text-muted">Onay ve kapanış uyum görevlisinindir; siz inceleyip yükseltebilirsiniz.</p>
           )}
         </section>
       )}

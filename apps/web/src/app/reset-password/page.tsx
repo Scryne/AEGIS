@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 const MIN_LENGTH = 8;
 
 /**
@@ -36,7 +38,11 @@ function RequestLink() {
         return;
       }
       if (!response.ok) {
-        setError("İstek alınamadı. E-posta adresini denetleyip yeniden deneyin.");
+        setError(
+          response.status === 422
+            ? "E-posta adresi geçerli değil."
+            : await apiError(response, "İstek alınamadı; biraz sonra yeniden deneyin."),
+        );
         return;
       }
       setSent(true);
@@ -104,6 +110,7 @@ function ResetForm() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const [linkDead, setLinkDead] = useState(false);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -127,12 +134,14 @@ function ResetForm() {
         setDone(true);
         return;
       }
-      if (response.status === 422 || response.status === 400) {
-        throw new Error("Bağlantı geçersiz ya da süresi dolmuş. Yeni bir bağlantı isteyin.");
+      if (response.status === 429) {
+        setError("Çok fazla deneme yapıldı. Birkaç dakika sonra yeniden deneyin.");
+        return;
       }
-      throw new Error("Parola kaydedilemedi; lütfen sonra tekrar deneyin.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Bilinmeyen hata.");
+      if (response.status === 422 || response.status === 400) setLinkDead(true);
+      setError(await apiError(response, "Parola kaydedilemedi; lütfen sonra tekrar deneyin."));
+    } catch {
+      setError("Sunucuya ulaşılamadı; bağlantınızı denetleyip yeniden deneyin.");
     } finally {
       setPending(false);
     }
@@ -200,6 +209,11 @@ function ResetForm() {
               <button type="submit" disabled={pending} className="btn-primary w-full">
                 {pending ? "Kaydediliyor…" : "Parolayı kaydet"}
               </button>
+              {linkDead && (
+                <Link href="/reset-password" className="back-link">
+                  Yeni bağlantı iste
+                </Link>
+              )}
             </form>
           </>
         )}

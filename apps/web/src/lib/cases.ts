@@ -134,12 +134,10 @@ export function dueText(dueAt: string | null, now: number = Date.now()): string 
   return diff >= 0 ? `${days} gün kaldı` : `${days} gün geçti`;
 }
 
-export function formatDateTime(value: string | null): string {
-  return value ? new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" }) : "—";
-}
-
-export function memberLabel(members: Member[], userId: string | null): string {
+/** `members === null`: ekip listesi yüklenemedi (kullanıcı yok demek değildir). */
+export function memberLabel(members: Member[] | null, userId: string | null): string {
   if (!userId) return "Atanmadı";
+  if (members === null) return "Ad yüklenemedi";
   const m = members.find((x) => x.user_id === userId);
-  return m ? (m.full_name ?? m.email) : "Bilinmeyen kullanıcı";
+  return m ? (m.full_name ?? m.email) : "Ekipten çıkarılmış üye";
 }

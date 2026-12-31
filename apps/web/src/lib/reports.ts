@@ -176,7 +176,7 @@ export const OBJECT_TYPE_LABELS: Record<string, string> = {
 /** Denetim olayını yazan aktörün rolü (insan rolleri + sistem süreçleri). */
 export const ACTOR_ROLE_LABELS: Record<string, string> = {
   owner: "Sahip",
-  compliance_officer: "Uyum uzmanı",
+  compliance_officer: "Uyum görevlisi",
   analyst: "Analist",
   auditor: "Denetçi",
   monitoring: "Gece izlemesi",

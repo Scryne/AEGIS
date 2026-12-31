@@ -8,8 +8,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
+import { apiError } from "@/lib/api-error";
 import {
   GIZLILIK_NOTU,
   SIB_STATUS_LABELS,
@@ -298,6 +299,7 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
 
   async function iptalEt() {
     setMesgul("iptal");
+    setBildiri(null);
     try {
       const res = await fetch(`/api/v1/sib-drafts/${detay.id}/cancel`, {
         method: "POST",
@@ -305,15 +307,25 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         body: JSON.stringify({ neden: iptalNedeni.trim() }),
       });
       if (!res.ok) {
-        setBildiri({ tur: "hata", metin: "İptal edilemedi. Gerekçe en az 10 karakter olmalı." });
+        setBildiri({ tur: "hata", metin: await apiError(res, "İptal edilemedi; yeniden deneyin.") });
         return;
       }
       setDurum("iptal");
       router.refresh();
+    } catch {
+      setBildiri({ tur: "hata", metin: "Sunucuya ulaşılamadı; taslak iptal edilmedi." });
     } finally {
       setMesgul(null);
     }
   }
+
+  // Kaydedilmemiş bildirim metni sekme kapanınca sessizce kaybolmasın.
+  useEffect(() => {
+    if (!degisti) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [degisti]);
 
   const sk = form.sk_kodlari;
   const zorunluSk = form.bildirim.kategori ? kodlar.kategori_zorunlu_sk[form.bildirim.kategori] : undefined;

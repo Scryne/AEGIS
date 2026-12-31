@@ -20,7 +20,7 @@ export interface CurrentUser {
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Sahip",
-  compliance_officer: "Uyum Uzmanı",
+  compliance_officer: "Uyum Görevlisi",
   analyst: "Analist",
   auditor: "Denetçi (salt-okunur)",
 };

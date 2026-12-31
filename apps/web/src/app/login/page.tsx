@@ -5,6 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 
+import { apiError } from "@/lib/api-error";
+import { safeNext } from "@/lib/oturum";
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -27,14 +30,14 @@ function LoginForm() {
       if (!response.ok) {
         if (response.status === 429) throw new Error("Çok fazla deneme; sonra tekrar deneyin.");
         if (response.status === 401) throw new Error("E-posta veya parola hatalı.");
-        throw new Error("Giriş yapılamadı; lütfen sonra tekrar deneyin.");
+        if (response.status === 422) throw new Error("E-posta adresini ve parolayı denetleyin.");
+        throw new Error(await apiError(response, "Giriş yapılamadı; lütfen sonra tekrar deneyin."));
       }
-      const next = searchParams.get("next");
-      const isInternal = next !== null && next.startsWith("/") && !next.startsWith("//");
-      router.push(isInternal ? next : "/dashboard");
+      router.push(safeNext(searchParams.get("next")));
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bilinmeyen hata.");
+      // Ağ hatasında tarayıcının iletisi İngilizcedir (TypeError); kullanıcıya kendi metnimiz çıkar.
+      setError(err instanceof TypeError || !(err instanceof Error) ? "Sunucuya ulaşılamadı; bağlantınızı denetleyin." : err.message);
     } finally {
       setPending(false);
     }
@@ -62,7 +65,12 @@ function LoginForm() {
       <div className="w-full max-w-sm">
         <h1 className="page-title mb-1">Giriş yap</h1>
         <p className="mb-6 text-sm text-muted">Kurum hesabınızla devam edin.</p>
-        <form onSubmit={onSubmit} className="space-y-4">
+        {searchParams.get("oturum") === "bitti" && error === null && (
+          <p role="status" className="mb-4 text-sm text-warning">
+            Oturumunuz sona erdi; kaldığınız sayfaya dönmek için yeniden giriş yapın.
+          </p>
+        )}
+        <form onSubmit={onSubmit} className="space-y-4" aria-describedby={error !== null ? "giris-hatasi" : undefined}>
           <div className="space-y-1.5">
             <label htmlFor="email" className="text-sm font-medium text-fg">
               E-posta
@@ -92,7 +100,7 @@ function LoginForm() {
             />
           </div>
           {error !== null && (
-            <p role="alert" className="text-sm text-danger">
+            <p id="giris-hatasi" role="alert" className="text-sm text-danger">
               {error}
             </p>
           )}

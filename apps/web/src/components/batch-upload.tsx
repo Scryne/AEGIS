@@ -5,8 +5,9 @@
 // yalnız eşlenen alanlar tutulur. TCKN sütunu backend tarafından reddedilir.
 
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
+import { apiError } from "@/lib/api-error";
 import { FIELD_LABELS } from "@/lib/batches";
 
 interface Preview {
@@ -29,11 +30,6 @@ interface Preview {
 
 const FIELDS = ["name", "schema_type", "tax_number", "mersis_number", "country", "external_ref"];
 
-async function errorText(res: Response, fallback: string): Promise<string> {
-  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  return body?.error?.message ?? fallback;
-}
-
 export function BatchUpload() {
   const router = useRouter();
   const fileId = useId();
@@ -42,8 +38,11 @@ export function BatchUpload() {
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Eşleme hızlı değişince önizleme yanıtları sırasız gelebilir; yalnız sonuncusu ekrana yazılır.
+  const latest = useRef(0);
 
   async function runPreview(f: File, map?: Record<string, string>) {
+    const request = ++latest.current;
     setBusy(true);
     setError(null);
     const form = new FormData();
@@ -51,18 +50,23 @@ export function BatchUpload() {
     if (map) form.append("mapping", JSON.stringify(map));
     try {
       const res = await fetch("/api/v1/batches/preview", { method: "POST", body: form });
+      if (request !== latest.current) return;
       if (!res.ok) {
-        setError(await errorText(res, "Dosya okunamadı."));
-        setPreview(null);
+        const message = await apiError(res, "Dosya okunamadı.");
+        if (request !== latest.current) return;
+        setError(message);
+        // Eşleme reddedildiyse önizleme kalır ki seçim düzeltilebilsin.
+        if (!map) setPreview(null);
         return;
       }
       const data = (await res.json()) as Preview;
+      if (request !== latest.current) return;
       setPreview(data);
       setMapping(data.mapping);
     } catch {
-      setError("Sunucuya ulaşılamadı.");
+      if (request === latest.current) setError("Sunucuya ulaşılamadı.");
     } finally {
-      setBusy(false);
+      if (request === latest.current) setBusy(false);
     }
   }
 
@@ -76,7 +80,7 @@ export function BatchUpload() {
     try {
       const res = await fetch("/api/v1/batches", { method: "POST", body: form });
       if (!res.ok) {
-        setError(await errorText(res, "Toplu iş kaydedilemedi."));
+        setError(await apiError(res, "Toplu iş kaydedilemedi."));
         return;
       }
       const body = (await res.json()) as { id: string };
@@ -106,10 +110,17 @@ export function BatchUpload() {
           id={fileId}
           type="file"
           accept=".csv,text/csv"
+          onClick={(e) => {
+            // Düzeltilip aynı adla kaydedilen dosya yeniden seçilebilsin (tarayıcı aynı seçimi bildirmez).
+            e.currentTarget.value = "";
+            setFile(null);
+            setPreview(null);
+          }}
           onChange={(e) => {
             const f = e.target.files?.[0] ?? null;
             setFile(f);
             setPreview(null);
+            setError(null);
             if (f) void runPreview(f);
           }}
           className="block w-full text-sm text-muted file:mr-3 file:min-h-9 file:rounded-md file:border file:border-border-strong file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-fg hover:file:bg-subtle"
@@ -119,6 +130,12 @@ export function BatchUpload() {
           sütunu alınmaz; kişileri kimlik numarasıyla varlık formundan ekleyin.
         </p>
       </div>
+
+      {busy && !preview && (
+        <p role="status" className="text-sm text-muted">
+          Dosya okunuyor…
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="rounded-md border border-danger bg-surface p-3 text-sm text-danger">
@@ -213,10 +230,10 @@ export function BatchUpload() {
           <button
             type="button"
             onClick={create}
-            disabled={busy || !mapping.name || preview.valid_rows === 0}
+            disabled={busy || error !== null || !mapping.name || preview.valid_rows === 0}
             className="btn-primary"
           >
-            {busy ? "Kaydediliyor…" : `Taslak olarak kaydet (${preview.valid_rows} satır)`}
+            {busy ? "İşleniyor…" : `Taslak olarak kaydet (${preview.valid_rows} satır)`}
           </button>
         </div>
       )}

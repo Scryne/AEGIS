@@ -6,6 +6,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { apiError } from "@/lib/api-error";
+
 type Mode = "immediate" | "digest";
 type RoleKey = "owner" | "compliance_officer" | "analyst" | "auditor";
 
@@ -62,11 +64,13 @@ export function MonitoringPreferences({
         }),
       });
       if (!res.ok) {
-        setMessage({ tone: "error", text: "Tercih kaydedilemedi. Yetkinizi denetleyip yeniden deneyin." });
+        setMessage({ tone: "error", text: await apiError(res, "Tercih kaydedilemedi; yeniden deneyin.") });
         return;
       }
       setMessage({ tone: "ok", text: "Tercih kaydedildi ve denetim izine yazıldı." });
       router.refresh();
+    } catch {
+      setMessage({ tone: "error", text: "Sunucuya ulaşılamadı; tercih kaydedilmedi." });
     } finally {
       setBusy(false);
     }
@@ -84,7 +88,7 @@ export function MonitoringPreferences({
       {!prefs.email_configured && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning-soft p-3 text-xs text-warning">
           E-posta sunucusu tanımlı değil, bu yüzden şu an e-posta gitmiyor. Alarmlar bu ekranda
-          görünmeye devam eder. Açmak için sunucuda SMTP ayarlarını girin.
+          görünmeye devam eder. Açmak için sistem yöneticinizin SMTP ayarlarını girmesi gerekir.
         </p>
       )}
 

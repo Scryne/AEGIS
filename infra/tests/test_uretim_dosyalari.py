@@ -133,3 +133,18 @@ def test_env_example_has_no_values_for_secrets() -> None:
         value = value.split("#", 1)[0].strip()
         if SECRET_KEYS.search(key) or key in {"BACKUP_CRYPT_SALT", "MINIO_ROOT_USER"}:
             assert value == "", f"şablonda {key} dolu"
+
+
+def test_every_compose_variable_is_documented_in_env_example() -> None:
+    """Şablonda olmayan değişken işletmeciye görünmez; boş varsayılanla sessizce kapalı kalır."""
+    body = re.sub(r"(?m)^\s*#.*$", "", COMPOSE.read_text(encoding="utf-8"))
+    used = set(re.findall(r"\$\{([A-Z0-9_]+)", body))
+    documented = set(re.findall(r"^([A-Z0-9_]+)=", ENV_EXAMPLE.read_text(encoding="utf-8"), re.M))
+    assert used - documented == set()
+
+
+def test_masak_list_source_reaches_the_worker() -> None:
+    """Liste URL'den ya da dosyadan gelir; ikisi de worker'a geçmezse taramalar onu kapsamaz."""
+    env = _env(_compose()["services"]["worker"])
+    for key in ("MASAK_SOURCE_URL", "MASAK_SOURCE_PATH"):
+        assert env[key] == f"${{{key}:-}}"

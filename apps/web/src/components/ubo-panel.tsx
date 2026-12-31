@@ -45,7 +45,7 @@ function UboGraph({ data, target }: { data: UboComputation; target: string }) {
 
   const pad = 12;
   return (
-    <div className="overflow-x-auto rounded-card border border-border bg-bg p-2">
+    <div className="relative overflow-x-auto rounded-card border border-border bg-bg p-2">
       <svg
         role="img"
         aria-label="Sahiplik grafı"

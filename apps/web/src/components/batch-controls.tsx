@@ -268,7 +268,7 @@ export function BatchRowsTable({
           {error}
         </p>
       )}
-      <div className="overflow-x-auto panel">
+      <div className="relative overflow-x-auto panel">
         <table className="w-full min-w-[44rem] text-left text-sm">
           <caption className="sr-only">Toplu tarama sonuçları</caption>
           <thead className="bg-bg text-xs text-muted">

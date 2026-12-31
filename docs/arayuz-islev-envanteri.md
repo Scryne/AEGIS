@@ -67,7 +67,7 @@ göstermez ya da neden yapılamadığını yazar ("Eşik bandını sahip ve uyum
 
 | Rota | İşlev | Haller |
 |---|---|---|
-| `/` | Oturuma göre Panel ya da girişe yönlendirir | – |
+| `/` | Herkese açık tanıtım: ürün iddiası (kararı belgeler, vermez), Kimlik → Tarama → Karar → Dosya adımları, güvenceler, girişe bağlantı | Güvence cümleleri `CLAUDE.md` değişmezleriyle aynı kalmalı |
 | `/login` | E-posta + parola; "parolamı unuttum" | Hatalı bilgi (hangisi olduğu söylenmez) · çok deneme (süreyle) · oturum sona erdi · kimlik servisine ulaşılamadı |
 | `/reset-password` | Sıfırlama bağlantısı ister | Yanıt hesabın var olup olmadığını söylemez · çok deneme |
 | `/reset-password?token=` | Yeni parola + tekrar (davet de buraya gelir) | En az 8 karakter · eşleşmiyor · süresi geçmiş ya da kullanılmış bağlantı → "Yeni bağlantı iste" · kaydedildi → "Giriş yap" |

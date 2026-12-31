@@ -151,7 +151,7 @@ export default async function IntegrationsPage() {
                   </div>
                   {canManageHooks && <WebhookActions id={h.id} active={h.active} />}
                 </div>
-                <div className="overflow-x-auto">
+                <div className="relative overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-left text-xs">
                     <caption className="sr-only">Son teslimler</caption>
                     <thead className="text-muted">

@@ -191,7 +191,7 @@ export function BatchUpload() {
             ))}
           </dl>
 
-          <div className="overflow-x-auto rounded-card border border-border">
+          <div className="relative overflow-x-auto rounded-card border border-border">
             <table className="w-full min-w-[36rem] text-left text-sm">
               <caption className="sr-only">İlk 20 satırın önizlemesi</caption>
               <thead className="bg-bg text-xs text-muted">

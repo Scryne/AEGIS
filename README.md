@@ -5,8 +5,9 @@ verify a company's identity, screen it and its people against sanctions/PEP/watc
 a **self-hosted OpenSanctions yente** instance, and export an audit-proof, source-linked
 dossier. AEGIS **documents and supports** the compliance decision; it never makes it.
 
-> Status: **Phase 1 (Core MVP)** — E1.1 platform, E1.3 screening, E1.4 entity registry and
-> E1.5 reports are complete; E1.6 (production deploy + pilots) is open. See `docs/ROADMAP.md`;
+> Status: the code of Phases 1–3 is in place (screening, registry, reports, UBO, ŞİB drafts,
+> monitoring, cases, batches, API keys and webhooks); production deploy and pilots (E1.6) are
+> open. See `docs/ROADMAP.md`;
 > conventions and invariants live in `CLAUDE.md`.
 
 | | |
@@ -76,9 +77,10 @@ can be re-queued from the entity page (`POST /documents/{id}/extract`).
 ## Tests
 
 ```bash
-uv run pytest                   # unit + normalization recall floor (259)
-uv run pytest -m integration    # cross-tenant isolation gate, testcontainers (79)
+uv run pytest                   # unit + normalization recall floor (454)
+uv run pytest -m integration    # cross-tenant isolation gate, testcontainers (180)
 YENTE_TEST_URL=http://localhost:8002 uv run pytest -m screening   # end-to-end recall (36)
+pnpm --filter @aegis/web test   # web helpers: session, dates, labels, risk headlines (17)
 ```
 
 CI additionally runs ruff, mypy (strict), the OpenAPI drift check, gitleaks, `pip-audit` and
@@ -105,3 +107,10 @@ production dependencies (plus a `pip-audit` step that could never fail), a dismi
 "urgent review" forever, failed document extractions that could never be retried, a worker
 that could not run on the owner's Windows machine, a gitleaks false positive that had kept CI
 red since 2026-08-08, and a mobile layout that overflowed on every page.
+
+The 2026-12 audit read the whole code base and looked for silent failures: a per-query engine
+error that became an empty result, a dismissal that could move to another person when the list
+of officers changed, a confirmed match that left the dossier after ten nights, a merge that
+left screenings behind. Each fix has a test; findings and open questions are in
+`docs/denetim-2026-12-30.md`, the function inventory of the UI in
+`docs/arayuz-islev-envanteri.md`.

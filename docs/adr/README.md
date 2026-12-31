@@ -21,3 +21,5 @@ işaretlenir), silinmez.
 - [0016 — Genel API: rol kapsamlı API anahtarı, giden kutulu imzalı webhook](0016-api-anahtari-ve-webhook.md)
 - [0017 — Eşleşme kalitesi programı: insan kararından ölçüm, öneri olarak eşik](0017-eslesme-kalitesi.md)
 - [0018 — Kullanım ölçümü ve ay sonu dökümü: fiyatsız iskelet](0018-kullanim-olcumu.md)
+- [0019 — İzleme koşu kaydı, yeniden deneme ve e-posta bildirimi](0019-izleme-kosu-kaydi-ve-bildirim.md)
+- [0020 — Kararın taşınması ve kısmi koşu](0020-karar-tasima-ve-kismi-kosu.md)

@@ -1,7 +1,7 @@
 """E-posta adresinin tek saklama ve karşılaştırma biçimi.
 
-Adresler büyük-küçük harf duyarsız karşılaştırılır: "Ali@ofis.com" ile kaydolan kişi
-"ali@ofis.com" ile girebilmeli, aynı adres iki hesap açamamalıdır.
+Adresler büyük-küçük harf duyarsız karşılaştırılır: "Ali@ofis.example" ile kaydolan kişi
+"ali@ofis.example" ile girebilmeli, aynı adres iki hesap açamamalıdır.
 """
 
 from __future__ import annotations

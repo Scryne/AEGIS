@@ -3,7 +3,21 @@
 > **Ne bu dosya:** sertifika değil **envanter**. Ölçülen gerçek durum; "çalışmıyor" yazan satır
 > kusur değil, kayıt. Kapanış standardı: `ScryneOS/🎯 100-Command-Center/Kapanis-Standardi.md`
 
-**Ölçüm tarihi:** 2026-11-25 (yayına hazır turu; önceki: 2026-11-13)
+**Ölçüm tarihi:** 2026-12-31 (kod denetimi; önceki: 2026-11-25)
+
+## 2026-12-31: kod denetimi (arayüz tasarımı kapsam dışı)
+
+Bulgular, düzeltmeler ve sorular: `docs/denetim-2026-12-30.md`. Arayüzün işlev dökümü: `docs/arayuz-islev-envanteri.md`.
+
+- **Kapanan en ağır hatalar:** motorun sorgu bazlı hatası "temiz" görünüyordu; eleme kararı yönetici listesi değişince
+  başka kişiye geçebiliyordu; onaylı eşleşme on gece sonra dosyadan düşüyordu; kayıt birleştirme taramaları geride
+  bırakıyordu; toplu yüklemede ve belgede TCKN açık saklanabiliyordu; üretimde rapor indirilemiyordu.
+- **Ölçüm:** 454 hızlı + 180 entegrasyon + 17 web testi; ruff, mypy (158 dosya), eslint, tsc, `next build` temiz;
+  `pip-audit` 0 (pillow CVE-2026-137940 gerekçeli istisna, düzeltmesi yok), `pnpm audit --prod` 0.
+- **Çalışan ürün:** dört rol, 21 adres; ana akışlar, API kapalı ve kısmi arıza halleri; 74 karede taşma ve konsol hatası yok.
+- **Doğrulanmadı:** gerçek SMTP, gerçek GLEIF ve haber kaynağı, Docling'in kendisi, üretim sunucusu. `-m screening`
+  yerelde koşulmadı (Docker ister), CI'daki `screening-recall` işi koşar.
+- **Göç 0018** uygulanmalı (karar taşıma, denetim sertleştirme).
 
 **Yayına hazır karnesi (2026-11-25):** Kod ✅ · Ürün ✅ (asıl akış 11-13'te arayüzden uçtan uca, bu turda kod değişmedi) ·
 Ön yüz ✅ (vitrin: cila) · Belge ✅ · Kapı ✅ (bulgular kasıtlı: sentetik `100000000xx` TCKN'leri, geliştirme varsayılan
@@ -64,8 +78,7 @@ uca çalışıyor; sahip artık ekibini ekrandan kuruyor; 380 hızlı + 132 ente
 - **UBO grafı (14 Kasım):** iki katmanlı yapıda katman atlayan oklar (holdinge de ortak kişinin doğrudan
   payı, üst katmandaki yönetici) ara düğümlerin altından geçiyor, etiketleri görünmüyordu; ara katmanda
   yol noktası yuvasıyla çözüldü, düğüm adları artık tam.
-- **Bağımlılık:** dnspython 2.9.0 → 2.9.2 (CVE-2026-128089; `pip-audit` CI'da yok, elle ölçüldü → açık 0).
-  Öneri: CI'a `pip-audit` adımı (TenderIQ'daki gibi) eklensin.
+- **Bağımlılık:** dnspython 2.9.0 → 2.9.2 (CVE-2026-128089). `pip-audit` CI'da `security` işinde bloke edicidir.
 - **Doğrulanmadı:** gerçek SMTP ile davet teslimi; koyu tema (ürün tasarımında yok); `-m screening`
   kapısı (yente + Elasticsearch Docker ister, yerelde koşulmadı).
 

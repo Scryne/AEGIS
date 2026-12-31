@@ -34,6 +34,8 @@ from typing import Any
 
 HUNDRED = Decimal(100)
 DEFAULT_THRESHOLD = Decimal(25)
+ROUNDING = Decimal("0.1")
+"""Üç ortağa 33,34 yazılması gibi yuvarlama farkı pay aşımı sayılmaz."""
 
 
 class EdgeKind(StrEnum):
@@ -197,14 +199,15 @@ def compute_ubo(
         chain_companies.add(node_id)
         owners = owners_of.get(node_id, [])
         if not owners:
-            if node_id != target:
-                reason = (
-                    "yabancı tüzel kişi; ortakları kayıtlı değil"
-                    if node.country and node.country.upper() not in ("TR", "TUR")
-                    else "ortakları kayıtlı değil"
-                )
-                mark_unresolved(node_id, reason, share * HUNDRED)
-                unattributed += share
+            # Hedefin kendisi için de geçerli: ortağı girilmemiş şirkette "eşiği aşan yok"
+            # bilinmiyor demektir; yöneticiyi gerçek faydalanıcı saymak eksik veriyi gizlerdi.
+            reason = (
+                "yabancı tüzel kişi; ortakları kayıtlı değil"
+                if node.country and node.country.upper() not in ("TR", "TUR")
+                else "ortakları kayıtlı değil"
+            )
+            mark_unresolved(node_id, reason, share * HUNDRED)
+            unattributed += share
             return
         known = Decimal(0)
         for edge in owners:
@@ -226,6 +229,8 @@ def compute_ubo(
             fraction = edge.percent / HUNDRED
             known += edge.percent
             walk(edge.owner, share * fraction, [*path, edge.owner])
+        if known > HUNDRED + ROUNDING:
+            mark_unresolved(node_id, f"kayıtlı paylar %100'ü aşıyor (%{_fmt(known)})", None)
         if known < HUNDRED and not any(e.percent is None for e in owners):
             # Kayıtlı payların toplamı %100'e ulaşmıyor: kalan pay kimsede değil.
             missing = (HUNDRED - known) / HUNDRED * share
@@ -251,7 +256,15 @@ def compute_ubo(
     # Belirsiz pay eşiği aşabiliyorsa ya da bir payın büyüklüğü hiç bilinmiyorsa, bulunanlar
     # tam liste olmayabilir: sonuç "belirlenemedi"dir (bulunanlar yine listelenir).
     missing_share_percent = any(v is None for v in unresolved.values())
-    undeterminable = _passes(unattributed, threshold_fraction, inclusive) or missing_share_percent
+    # Eşik altındaki kişi, belirsiz payın sahibi çıkarsa eşiği aşabiliyorsa liste tam değildir.
+    near_miss = unattributed > 0 and any(
+        not _passes(share, threshold_fraction, inclusive)
+        and _passes(share + unattributed, threshold_fraction, inclusive)
+        for share in person_share.values()
+    )
+    undeterminable = (
+        _passes(unattributed, threshold_fraction, inclusive) or missing_share_percent or near_miss
+    )
 
     if not ubos and not undeterminable:
         controllers: dict[str, list[list[str]]] = defaultdict(list)

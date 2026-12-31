@@ -113,8 +113,8 @@ def test_inclusive_threshold_and_not_determinable(api_client: TestClient) -> Non
 
     strict = api_client.post(f"/api/v1/entities/{hedef}/ubo", headers=_auth(token)).json()
     assert strict["ubos"] == []
-    # Kesin yorumda yabancı şirketin arkasındaki kişi en çok %25 tutabilir: eşiği aşamaz.
-    assert strict["status"] == "none_found"
+    # Yabancı şirketin arkasında ortaklardan biri varsa onun payı %50 olur: "kimse yok" denemez.
+    assert strict["status"] == "not_determinable"
     assert strict["unresolved"][0]["entity_id"] == yabanci
     assert "yabancı" in strict["unresolved"][0]["reason"]
 
@@ -155,3 +155,56 @@ def test_other_tenant_cannot_see_computation(api_client: TestClient) -> None:
     assert (
         api_client.get(f"/api/v1/entities/{sirket}/ubo", headers=_auth(token_b)).status_code == 404
     )
+
+
+def test_future_share_is_ignored_and_changed_structure_marks_result_stale(
+    api_client: TestClient,
+) -> None:
+    _tenant, token = _register(api_client, "ubo5")
+    hedef = _entity(api_client, token, "Güncel A.Ş.", "Company")
+    ali = _entity(api_client, token, "Ali Veli", "Person")
+    gelecek = _entity(api_client, token, "Gelecek Ortak", "Person")
+    _owns(api_client, token, ali, hedef, 100)
+    _owns(api_client, token, gelecek, hedef, 100, start_date="2099-01-01")
+    path = f"/api/v1/entities/{hedef}/ubo"
+    first = api_client.post(path, headers=_auth(token)).json()
+    assert [u["entity_id"] for u in first["ubos"]] == [ali]
+    assert first["status"] == "determined"
+    assert first["stale"] is False
+
+    ayse = _entity(api_client, token, "Ayşe Kaya", "Person")
+    _owns(api_client, token, ayse, hedef, 40)
+    assert api_client.get(path, headers=_auth(token)).json()["stale"] is True
+    score = api_client.get(f"/api/v1/reports/score/{hedef}", headers=_auth(token)).json()
+    assert any("son hesaptan sonra değişti" in f["reason"] for f in score["factors"])
+
+
+def test_failed_screening_does_not_count_as_screened(
+    api_client: TestClient,
+) -> None:
+    import httpx
+
+    from aegis_core.screening.yente import YenteClient
+
+    _tenant, token = _register(api_client, "ubo6")
+    hedef = _entity(api_client, token, "Taranmamış A.Ş.", "Company")
+    ali = _entity(api_client, token, "Ali Veli", "Person")
+    _owns(api_client, token, ali, hedef, 100)
+    path = f"/api/v1/entities/{hedef}/ubo"
+    api_client.post(path, headers=_auth(token))
+
+    def respond(status: int, body: dict[str, Any]) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(status, json=body)
+
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://y")
+        api_client.app.state.yente_client = YenteClient("http://y", client=http)  # type: ignore[attr-defined]
+
+    respond(500, {})
+    api_client.post(f"/api/v1/screenings/from-entity/{ali}", headers=_auth(token))
+    assert api_client.get(path, headers=_auth(token)).json()["unscreened_ubo_ids"] == [ali]
+
+    respond(200, {"responses": {"s0": {"status": 200, "results": []}}})
+    done = api_client.post(f"/api/v1/screenings/from-entity/{ali}", headers=_auth(token))
+    assert done.json()["status"] == "completed", done.text
+    assert api_client.get(path, headers=_auth(token)).json()["unscreened_ubo_ids"] == []

@@ -180,3 +180,31 @@ def test_result_is_serializable_and_deterministic():
     assert first == compute_ubo("t", g, [own("ali", "t", "100")]).to_dict()
     assert first["ubos"][0]["effective_percent"] == "100"
     assert first["threshold"] == "25"
+
+
+def test_target_without_shareholders_is_not_determined_by_its_manager():
+    """Ortakları girilmemiş şirkette müdür "gerçek faydalanıcı belirlendi" sonucu üretmemeli."""
+    g = nodes(company("t"), person("mudur"))
+    r = compute_ubo("t", g, [Edge("mudur", "t", EdgeKind.OFFICER)])
+    assert r.status is UboStatus.NOT_DETERMINABLE
+    assert r.unattributed_percent == D(100)
+    assert r.unresolved[0].entity_id == "t"
+
+
+def test_shares_over_100_percent_are_flagged():
+    g = nodes(company("t"), person("ali"), person("b"))
+    r = compute_ubo("t", g, [own("ali", "t", "80"), own("b", "t", "60")])
+    assert r.status is UboStatus.NOT_DETERMINABLE
+    assert "%100'ü aşıyor (%140)" in r.unresolved[0].reason
+
+    g = nodes(company("t"), person("a"), person("b"), person("c"))
+    rounded = compute_ubo("t", g, [own(p, "t", "33.34") for p in ("a", "b", "c")])
+    assert rounded.status is UboStatus.DETERMINED
+
+
+def test_owner_just_below_threshold_with_unknown_rest_is_not_determined():
+    # ali %20 + kimin olduğu bilinmeyen %10 ⇒ %30 olabilir; zeynep'i bulmak yetmez.
+    g = nodes(company("t"), person("zeynep"), person("ali"))
+    r = compute_ubo("t", g, [own("zeynep", "t", "70"), own("ali", "t", "20")])
+    assert shares(r) == {"zeynep": D(70)}
+    assert r.status is UboStatus.NOT_DETERMINABLE

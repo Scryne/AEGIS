@@ -145,5 +145,6 @@ async def record_score(
         actor_user_id=principal.user_id,
         actor_role=principal.role.value,
         high_risk_countries=settings.high_risk_countries,
+        retention_years=settings.document_retention_years,
     )
     return await _response(session, entity, settings.high_risk_countries)

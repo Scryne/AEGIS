@@ -51,6 +51,7 @@ async def score_for_dossier(
                 status=row.status,
                 cycles=len(row.result.get("cycles", [])),
                 unresolved=len(row.result.get("unresolved", [])),
+                stale=await ubo_service.is_stale(session, row),
             )
     return score_risk(
         data.risk,

@@ -93,6 +93,8 @@ class UboView:
     status: str
     cycles: int
     unresolved: int
+    stale: bool = False
+    """Ortaklık kayıtları hesaptan sonra değişti: sonuç bugünkü yapıyı anlatmıyor."""
 
 
 @dataclass(frozen=True)
@@ -169,6 +171,12 @@ def score_risk(
             add("ubo.missing", "Şirket için gerçek faydalanıcı hesabı henüz yapılmadı.")
         else:
             ref = (f"ubo:{ubo.computation_id}",)
+            if ubo.stale:
+                add(
+                    "ubo.missing",
+                    "Ortaklık kayıtları son hesaptan sonra değişti; hesap yenilenmeli.",
+                    ref,
+                )
             if ubo.status == "not_determinable":
                 add(
                     "ubo.not_determinable",

@@ -9,7 +9,8 @@
 3. Sonucu, girdilerin donmuş kopyası ve özetiyle ``ubo_computation`` satırı olarak yazar ve
    tek bir denetim olayı üretir (Invariant 2: risk-etkileyen her eylem bir olay).
 
-Yalnız geçerli bağlar sayılır: ``end_date`` geçmişte kalmış ortaklık hesaba girmez.
+Yalnız geçerli bağlar sayılır: ``end_date`` geçmişte kalmış ya da
+``start_date`` henüz gelmemiş ortaklık hesaba girmez.
 Birleştirilmiş (``merged``) varlıkların bağları da girmez — onların bağları ER sırasında
 hayatta kalan kayda taşınır.
 """
@@ -23,13 +24,14 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegis_core.models import AuditAction, Entity, EntityStatus, RelationshipType
 from aegis_core.models.screening import Screening
 from aegis_core.models.ubo import UboComputation
 from aegis_core.retention import retention_deadline
+from aegis_core.screening.decisions import screened_identities
 from aegis_core.services import audit as audit_service
 from aegis_core.ubo.compute import DEFAULT_THRESHOLD, Edge, EdgeKind, Node, UboResult, compute_ubo
 
@@ -50,6 +52,7 @@ _CHAIN_SQL = text(
         FROM relationship r
         JOIN chain c ON r.target_entity_id = c.entity_id
         WHERE r.rel_type = 'shareholder'
+          AND (r.start_date IS NULL OR r.start_date <= :today)
           AND (r.end_date IS NULL OR r.end_date >= :today)
           AND NOT r.source_entity_id = ANY(c.path)
     )
@@ -74,6 +77,7 @@ async def load_graph(
             FROM relationship r
             WHERE r.target_entity_id = ANY(:ids)
               AND r.rel_type IN ('shareholder', 'control', 'officer')
+              AND (r.start_date IS NULL OR r.start_date <= :today)
               AND (r.end_date IS NULL OR r.end_date >= :today)
             ORDER BY r.created_at, r.id
             """
@@ -205,11 +209,48 @@ async def history(
 
 
 async def unscreened(session: AsyncSession, entity_ids: list[str]) -> list[str]:
-    """Hiç taranmamış UBO'lar — E2.1: "auto-trigger screening for newly identified UBOs"."""
+    """Sonuç alınmış taraması olmayan UBO'lar (E2.1: "auto-trigger screening for new UBOs").
+
+    Kuyruktaki ya da başarısız koşu tarama sayılmaz. Kişi, şirketin taramasında özne olarak
+    tarandıysa ayrıca sayılır.
+    """
     if not entity_ids:
         return []
     ids = [uuid.UUID(i) for i in entity_ids]
-    screened = set(
-        await session.scalars(select(Screening.entity_id).where(Screening.entity_id.in_(ids)))
+    runs = await session.scalars(
+        select(Screening).where(
+            or_(
+                Screening.entity_id.in_(ids),
+                *(Screening.subjects.contains([{"entity_id": i}]) for i in entity_ids),
+            )
+        )
     )
-    return [i for i in entity_ids if uuid.UUID(i) not in screened]
+    screened: set[str] = set()
+    for run in runs:
+        refs = {i.entity_ref for i in screened_identities(run)}
+        screened |= refs
+        # Kütük kaydı taşımayan eski koşu: kendi varlığı için sonuç verdiyse sayılır.
+        if run.entity_id is not None and "" in refs:
+            screened.add(str(run.entity_id))
+    return [i for i in entity_ids if i not in screened]
+
+
+def _structure(inputs: dict[str, Any]) -> Any:
+    """Sonucu değiştirebilecek girdiler (ad düzeltmesi hesabı eskitmez)."""
+    return (
+        sorted((n["id"], n["schema"]) for n in inputs["nodes"]),
+        sorted(
+            (e["owner"], e["owned"], e["kind"], _percent(e["percent"])) for e in inputs["edges"]
+        ),
+    )
+
+
+def _percent(value: str | None) -> str:
+    return "" if value is None else str(Decimal(value).normalize())
+
+
+async def is_stale(session: AsyncSession, row: UboComputation) -> bool:
+    """Ortaklık/kontrol kayıtları bu hesaptan sonra değişti mi."""
+    nodes, edges = await load_graph(session, row.entity_id)
+    current = canonical_inputs(str(row.entity_id), nodes, edges)
+    return bool(_structure(current) != _structure(row.inputs))

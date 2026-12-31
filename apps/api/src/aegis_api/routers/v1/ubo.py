@@ -94,9 +94,10 @@ class UboComputationResponse(BaseModel):
     edges: list[GraphEdgeResponse]
     input_sha256: str
     created_at: datetime
+    stale: bool = Field(description="Ortaklık kayıtları bu hesaptan sonra değişti; yenilenmeli.")
     unscreened_ubo_ids: list[str] = Field(
         default_factory=list,
-        description="Hiç taranmamış UBO'lar; tarama ucu ile tek tıkla taranır.",
+        description="Sonuç alınmış taraması olmayan UBO'lar; tarama ucu ile tek tıkla taranır.",
     )
 
 
@@ -125,6 +126,7 @@ async def _response(session: Any, row: UboComputation) -> UboComputationResponse
         edges=[GraphEdgeResponse(**e) for e in row.inputs["edges"]],
         input_sha256=row.input_sha256,
         created_at=row.created_at,
+        stale=await ubo_service.is_stale(session, row),
         unscreened_ubo_ids=await ubo_service.unscreened(session, ubo_ids),
     )
 
@@ -161,6 +163,7 @@ async def compute(
         actor_role=principal.role.value,
         threshold=body.threshold_percent,
         inclusive=body.inclusive,
+        retention_years=settings.document_retention_years,
     )
     # UBO sonucu risk puanının girdisidir (E2.3): değişen puan zaman çizelgesine düşer.
     await score_service.snapshot(
@@ -171,6 +174,7 @@ async def compute(
         actor_user_id=principal.user_id,
         actor_role=principal.role.value,
         high_risk_countries=settings.high_risk_countries,
+        retention_years=settings.document_retention_years,
     )
     return await _response(session, row)
 

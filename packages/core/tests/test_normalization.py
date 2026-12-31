@@ -209,3 +209,24 @@ def test_name_variants_tekrarlari_eler() -> None:
 def test_bos_girdi_bos_kanonik_uretir() -> None:
     result = normalize_name("   ...   ", SubjectType.COMPANY)
     assert result.is_empty
+
+
+def test_onceden_kucultulmus_noktali_i_kelimeyi_bolmez() -> None:
+    """``"İ".lower()`` çıktısı (i + U+0307) temiz yazımla aynı biçime inmeli."""
+    assert canonicalize("İSTANBUL".lower()) == "istanbul"
+    assert normalize_name("Şi̇ri̇n Demi̇r", SubjectType.PERSON).ascii == "sirin demir"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Əliyev", "aliyev"),
+        ("Søren", "soren"),
+        ("Wałęsa", "walesa"),
+        ("Đorđević", "dordevic"),
+        ("Weiß", "weiss"),
+        ("Æsir", "aesir"),
+    ],
+)
+def test_ayristirilamayan_harfler_asciiye_iner(name: str, expected: str) -> None:
+    assert normalize_name(name, SubjectType.PERSON).ascii == expected

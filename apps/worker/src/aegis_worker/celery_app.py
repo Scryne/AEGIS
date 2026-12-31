@@ -22,6 +22,7 @@ from aegis_core.queueing import (
     TASK_QUALITY_WEEKLY,
     TASK_RETENTION_DISPOSE,
     TASK_SANCTIONS_SYNC,
+    TASK_SWEEP_STUCK,
     TASK_WEBHOOKS_DELIVER,
 )
 
@@ -95,6 +96,11 @@ def create_celery_app() -> Celery:
             "quality-weekly": {
                 "task": TASK_QUALITY_WEEKLY,
                 "schedule": crontab(hour=4, minute=0, day_of_week=1),
+            },
+            # Kuyruk mesajı kaybolan iş sonsuza dek "sırada" görünmesin.
+            "sweep-stuck": {
+                "task": TASK_SWEEP_STUCK,
+                "schedule": crontab(minute="*/15"),
             },
             "webhooks-deliver": {
                 "task": TASK_WEBHOOKS_DELIVER,

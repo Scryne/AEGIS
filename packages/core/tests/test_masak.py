@@ -10,9 +10,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from aegis_core.screening.masak import (
     SANCTION_TOPIC,
+    MasakListError,
     build_dataset_file,
+    decode_source,
     normalize_identifier,
     parse_csv,
     to_ftm_entities,
@@ -129,3 +133,60 @@ def test_dosya_yazimi_ustune_yazar(tmp_path: Path) -> None:
 def test_normalize_identifier_yalniz_rakam_birakir() -> None:
     assert normalize_identifier("123 456 78-90") == "1234567890"
     assert normalize_identifier("TR-1234567890") == "1234567890"
+
+
+# ── Denetim 2026-12-30: liste sessizce boşalmaz, kayıt kaybolmaz ─────────────
+
+
+def test_bos_sonuc_yayindaki_listeyi_silmez(tmp_path: Path) -> None:
+    destination = tmp_path / "entities.ftm.json"
+    build_dataset_file(CSV_ORNEK, destination)
+    before = destination.read_bytes()
+    with pytest.raises(MasakListError, match="hiçbir kayıt"):
+        build_dataset_file("Bilinmeyen Başlık;X\nŞahin Öztürk;1\n", destination)
+    assert destination.read_bytes() == before
+
+
+def test_yaridan_fazla_kucululen_liste_reddedilir(tmp_path: Path) -> None:
+    destination = tmp_path / "entities.ftm.json"
+    rows = [f"Kayıt {chr(65 + i)}{chr(75 + i)}" for i in range(12)]
+    build_dataset_file("Adı Soyadı\n" + "\n".join(rows) + "\n", destination)
+    with pytest.raises(MasakListError, match="yarıdan fazla"):
+        build_dataset_file("Adı Soyadı\n" + "\n".join(rows[:5]) + "\n", destination)
+    assert build_dataset_file("Adı Soyadı\n" + "\n".join(rows[:8]) + "\n", destination) == 8
+
+
+def test_ad_ve_soyad_ayri_sutunda_birlesir() -> None:
+    (record,) = parse_csv("Adı;Soyadı;Diğer Adları\nŞahin;Öztürk;Ebu Deneme, Deneme Bey\n")
+    assert record.name == "Şahin Öztürk"
+    (entity,) = to_ftm_entities([record])
+    assert {"Ebu Deneme", "Deneme Bey"} <= set(entity["properties"]["alias"])
+
+
+def test_bos_ikinci_sutun_adi_silmez() -> None:
+    (record,) = parse_csv("Adı Soyadı;Unvan\nŞahin Öztürk;\n")
+    assert record.name == "Şahin Öztürk"
+
+
+def test_uyruk_varsayilmaz_tarih_iso_olur() -> None:
+    csv_text = (
+        "Adı Soyadı;Doğum Tarihi;Uyruğu\n"
+        "Ali Bir;12.04.1975;Suriye\nAli İki;1980;\nAli Üç;yaklaşık 1975;Atlantis\n"
+    )
+    first, second, third = (e["properties"] for e in to_ftm_entities(parse_csv(csv_text)))
+    assert (first["birthDate"], first["country"]) == (["1975-04-12"], ["sy"])
+    assert second["birthDate"] == ["1980"]
+    assert "country" not in second
+    assert "birthDate" not in third
+    assert any("Atlantis" in note for note in third["notes"])
+
+
+def test_ayni_adli_iki_kaydin_bilgisi_kaybolmaz() -> None:
+    csv_text = "Adı Soyadı;Pasaport No\nAli Can;U1\nAli Can;U2\n"
+    (entity,) = to_ftm_entities(parse_csv(csv_text))
+    assert entity["properties"]["passportNumber"] == ["U1", "U2"]
+
+
+def test_cp1254_kaynak_okunur() -> None:
+    assert decode_source("Şahin Öztürk".encode("cp1254")) == "Şahin Öztürk"
+    assert decode_source("\ufeffŞahin".encode()) == "Şahin"

@@ -55,8 +55,9 @@ async def _extract_document(*, tenant_id: uuid.UUID, document_id: uuid.UUID) -> 
                 data = await asyncio.to_thread(get_object, document.storage_key, settings)
             except StorageError as exc:
                 await document_service.mark_extraction_failed(
-                    session, document, error=f"Belge depodan okunamadı: {exc}"
+                    session, document, error="Belge depodan okunamadı; yeniden deneyin."
                 )
+                logger.error("cikarim_depo_hatasi", document_id=str(document_id), error=str(exc))
                 return {"document_id": str(document_id), "status": "failed"}
 
             try:
@@ -73,8 +74,9 @@ async def _extract_document(*, tenant_id: uuid.UUID, document_id: uuid.UUID) -> 
                 return {"document_id": str(document_id), "status": "skipped"}
             except Exception as exc:
                 await document_service.mark_extraction_failed(
-                    session, document, error=f"Belge metne çevrilemedi: {exc}"
+                    session, document, error="Belge metne çevrilemedi (dosya bozuk olabilir)."
                 )
+                logger.error("cikarim_cevirme_hatasi", document_id=str(document_id), error=str(exc))
                 return {"document_id": str(document_id), "status": "failed"}
 
             result = extract_from_text(converted.text, document.doc_type)
@@ -91,6 +93,19 @@ async def _extract_document(*, tenant_id: uuid.UUID, document_id: uuid.UUID) -> 
                 "proposals": len(proposals),
                 "engine": converted.engine,
             }
+    except Exception:
+        logger.exception("cikarim_hatasi", document_id=str(document_id))
+        async with factory() as session, session.begin():
+            await set_tenant_context(session, tenant_id)
+            document = await document_service.get_document(session, document_id)
+            if (
+                document is not None
+                and document.extraction_status == ExtractionStatus.PENDING.value
+            ):
+                await document_service.mark_extraction_failed(
+                    session, document, error="Çıkarım beklenmeyen bir hatayla durdu."
+                )
+        raise
     finally:
         await engine.dispose()
 

@@ -75,6 +75,21 @@ async def _run_deep_screening(
                 "status": result.status,
                 "candidates": result.candidate_count,
             }
+    except Exception:
+        # Beklenmeyen hata işlemi geri aldı: kayıt hâlâ "sırada". Ayrı işlemde kapatılır ki
+        # kullanıcı sonucu gelmeyecek bir taramayı beklemesin.
+        logger.exception("derin_tarama_hatasi", screening_id=str(screening_id))
+        async with factory() as session, session.begin():
+            await set_tenant_context(session, tenant_id)
+            screening = await screening_service.get_screening(session, screening_id)
+            if screening is not None and screening.status == ScreeningStatus.QUEUED.value:
+                await screening_service.fail_screening(
+                    session,
+                    screening,
+                    error="Tarama beklenmeyen bir hatayla durdu; yeniden başlatın.",
+                    actor_role=actor_role,
+                )
+        raise
     finally:
         await client.aclose()
         await engine.dispose()

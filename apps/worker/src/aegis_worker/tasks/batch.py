@@ -5,8 +5,8 @@ commit edildikten sonra bir sonrakine geçilir. Süreç yarıda ölürse işlenm
 kalan ``pending`` satırlar görev yeniden çalıştırıldığında (ya da "şimdi işle" ile) devam eder.
 İptal edilen toplu iş bir sonraki parçada durur.
 
-API görevi kendi transaction'ı commit edilmeden kuyruğa bırakır; görev toplu işi henüz göremezse
-(ya da hâlâ taslak görürse) kısa aralıkla yeniden denenir.
+API görevi commit'ten sonra kuyruğa bırakır (``aegis_api.queue``); görev yine de toplu işi göremezse
+(ya da taslak görürse) kısa aralıkla yeniden denenir.
 """
 
 from __future__ import annotations

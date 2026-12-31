@@ -10,6 +10,8 @@ from __future__ import annotations
 QUEUE_DEFAULT = "aegis"
 
 TASK_PING = "system.ping"
+# İşçisi kaybolmuş (kuyrukta kalmış) tarama, çıkarım ve toplu işleri bulur.
+TASK_SWEEP_STUCK = "system.sweep_stuck"
 # E1.2 saklama süresi imha job'ı (şimdilik kuru çalışma; E3.7'de silmeye döner).
 TASK_RETENTION_DISPOSE = "retention.dispose"
 # E1.3 tarama: derin (çok özneli) koşu — senkron yol NFR'yi (< 30 sn) korur.

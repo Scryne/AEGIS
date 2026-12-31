@@ -25,7 +25,9 @@ from pathlib import Path
 
 from aegis_core.screening.masak import (
     DEFAULT_DATASET_NAME,
+    MasakListError,
     build_dataset_file,
+    decode_source,
     parse_csv,
     to_ftm_entities,
 )
@@ -51,8 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"HATA: kaynak dosya yok: {args.source}", file=sys.stderr)
         return 1
 
-    # utf-8-sig: Excel'den çıkan Türkçe CSV'ler BOM ile başlar.
-    content = args.source.read_text(encoding="utf-8-sig")
+    content = decode_source(args.source.read_bytes())
     records = parse_csv(content)
     if not records:
         print(
@@ -75,9 +76,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Uretilecek varlik: {len(entities)} (kuru calisma — dosya yazilmadi)")
         return 0
 
-    written = build_dataset_file(
-        content, args.out, dataset_name=args.dataset, source_url=args.source_url
-    )
+    try:
+        written = build_dataset_file(
+            content, args.out, dataset_name=args.dataset, source_url=args.source_url
+        )
+    except MasakListError as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 3
     print(f"{written} varlik yazildi: {args.out}")
     print("yente'yi yeniden indeksletmeyi unutmayin (sanctions.sync ya da /updatez).")
     return 0

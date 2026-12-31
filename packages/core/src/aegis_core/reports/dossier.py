@@ -513,6 +513,9 @@ def coverage_view(
     stale: list[str] = []
     if last is not None and last.completed_at is not None:
         for name, entry in sorted((last.dataset_versions or {}).items()):
+            if isinstance(entry, dict) and entry.get("entity_count") == 0:
+                stale.append(f"{name} (liste yüklü değil)")
+                continue
             exported = _parse_iso(entry.get("last_export_at")) if isinstance(entry, dict) else None
             if exported is None or last.completed_at - exported > timedelta(hours=staleness_hours):
                 stale.append(name)

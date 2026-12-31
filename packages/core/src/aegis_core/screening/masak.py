@@ -29,9 +29,11 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from aegis_core.countries import country_code
 from aegis_core.logging import get_logger
 from aegis_core.screening.normalization import (
     SubjectType,
@@ -73,6 +75,14 @@ COLUMN_ALIASES: dict[str, str] = {
     "madde": "legal_basis",
     "aciklama": "notes",
     "tur": "record_type",
+    # Ad ve soyadın ayrı sütunda geldiği düzen: yalnız ada göre tarama yapılmamalı.
+    "soyadi": "surname",
+    "soyad": "surname",
+    "diger adlari": "other_names",
+    "diger isimleri": "other_names",
+    "bilinen diger adlari": "other_names",
+    "takma ad": "other_names",
+    "takma adi": "other_names",
 }
 
 _PERSON_HINTS = ("gercek", "kisi", "person", "sahis")
@@ -101,6 +111,7 @@ class FreezeListRecord:
     decision_date: str | None = None
     legal_basis: str | None = None
     notes: str | None = None
+    other_names: tuple[str, ...] = ()
     extra: dict[str, str] = field(default_factory=dict)
 
 
@@ -146,7 +157,9 @@ def _map_row(row: Mapping[str, Any]) -> dict[str, str | None]:
             if value is not None:
                 extra[str(raw_key).strip()] = value
             continue
-        mapped[field_name] = value
+        if value is not None and mapped.get(field_name) is None:
+            # Aynı alana inen ikinci (boş) sütun dolu olanı silmemeli.
+            mapped[field_name] = value
     mapped["_extra"] = json.dumps(extra, ensure_ascii=False) if extra else None
     return mapped
 
@@ -157,7 +170,7 @@ def parse_records(rows: Iterable[Mapping[str, Any]]) -> list[FreezeListRecord]:
     skipped = 0
     for row in rows:
         mapped = _map_row(row)
-        name = mapped.get("name")
+        name = " ".join(filter(None, (mapped.get("name"), mapped.get("surname"))))
         if not name:
             skipped += 1
             continue
@@ -177,6 +190,11 @@ def parse_records(rows: Iterable[Mapping[str, Any]]) -> list[FreezeListRecord]:
                 decision_date=mapped.get("decision_date"),
                 legal_basis=mapped.get("legal_basis"),
                 notes=mapped.get("notes"),
+                other_names=tuple(
+                    part.strip()
+                    for part in re.split(r"[;,/\n]", mapped.get("other_names") or "")
+                    if part.strip()
+                ),
                 extra=json.loads(extra_raw) if extra_raw else {},
             )
         )
@@ -217,6 +235,25 @@ def _entity_id(record: FreezeListRecord, dataset_name: str) -> str:
     return f"{dataset_name}-{digest}"
 
 
+_LOCAL_DATE = re.compile(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})")
+_PARTIAL_DATE = re.compile(r"\d{4}(-\d{2})?")
+
+
+def _iso_date(value: str | None) -> str | None:
+    """``12.04.1975`` / ``1975-04-12`` / ``1975`` → FtM tarihi; çözülemezse ``None``."""
+    text = (value or "").strip().split(" ")[0]
+    if _PARTIAL_DATE.fullmatch(text):
+        return text
+    local = _LOCAL_DATE.fullmatch(text)
+    try:
+        if local:
+            day, month, year = (int(part) for part in local.groups())
+            return date(year, month, day).isoformat()
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
+
+
 def _append(properties: dict[str, list[str]], key: str, value: str | None) -> None:
     if value:
         properties.setdefault(key, []).append(value)
@@ -235,22 +272,25 @@ def to_ftm_entities(
     (Invariant 4) MASAK kararına işaret etmelidir.
     """
     entities: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    by_id: dict[str, dict[str, Any]] = {}
     for record in records:
         entity_id = _entity_id(record, dataset_name)
-        if entity_id in seen:
-            continue
-        seen.add(entity_id)
-
         normalized = normalize_name(record.name, record.record_type)
         properties: dict[str, list[str]] = {"name": [record.name], "topics": [SANCTION_TOPIC]}
         # Kanonik ve ASCII biçimler takma ad olarak eklenir: liste "ŞAHİN" yazarken
         # kullanıcı "Sahin" arayabilir (ya da tersi).
         for alias in {normalized.canonical, normalized.ascii} - {record.name}:
             _append(properties, "alias", alias)
-        _append(properties, "birthDate", record.birth_date)
+        for other in record.other_names:
+            _append(properties, "alias", other)
+        _append(properties, "birthDate", _iso_date(record.birth_date))
         _append(properties, "birthPlace", record.birth_place)
-        _append(properties, "nationality", record.nationality)
+        # Uyruk yalnız kaynakta yazıyorsa ve tanınıyorsa eklenir. "Listede yoksa Türk'tür"
+        # varsayımı, yabancı kaydın skorunu ülke uyuşmazlığıyla düşürürdü.
+        country = (country_code(record.nationality) or "").lower() or None
+        if record.record_type is SubjectType.PERSON:
+            _append(properties, "nationality", country)
+        _append(properties, "country", country)
         _append(properties, "passportNumber", record.passport_number)
         _append(properties, "idNumber", record.id_number)
         _append(properties, "taxNumber", record.tax_number)
@@ -258,19 +298,29 @@ def to_ftm_entities(
         _append(properties, "sourceUrl", source_url)
         _append(properties, "program", _program_label(record))
         _append(properties, "notes", record.notes)
-        if record.record_type is SubjectType.COMPANY:
-            _append(properties, "country", "tr")
-        else:
-            _append(properties, "country", record.nationality or "tr")
+        for label, raw, parsed in (
+            ("Doğum tarihi", record.birth_date, _iso_date(record.birth_date)),
+            ("Uyruk", record.nationality, country),
+        ):
+            if raw and not parsed:
+                _append(properties, "notes", f"{label} (kaynakta): {raw}")
 
-        entities.append(
-            {
-                "id": entity_id,
-                "schema": "Person" if record.record_type is SubjectType.PERSON else "Company",
-                "properties": properties,
-                "datasets": [dataset_name],
-            }
-        )
+        existing = by_id.get(entity_id)
+        if existing is not None:
+            # Kaynakta ayırt edici bilgisi olmayan aynı adlı kayıtlar tek varlıkta birleşir;
+            # ikinci kaydın pasaport/kimlik/doğum yeri bilgisi atılmaz, eklenir.
+            for key, values in properties.items():
+                merged = existing["properties"].setdefault(key, [])
+                merged.extend(value for value in values if value not in merged)
+            continue
+        entity = {
+            "id": entity_id,
+            "schema": "Person" if record.record_type is SubjectType.PERSON else "Company",
+            "properties": properties,
+            "datasets": [dataset_name],
+        }
+        by_id[entity_id] = entity
+        entities.append(entity)
     return entities
 
 
@@ -302,6 +352,47 @@ def write_entities_file(entities: Sequence[Mapping[str, Any]], path: Path) -> in
     return len(entities)
 
 
+MIN_GUARDED_SIZE = 10
+"""Bu sayıdan küçük listede küçülme denetimi yapılmaz (kurulum/deneme dosyaları)."""
+
+
+class MasakListError(ValueError):
+    """Kaynak okunabildi ama listeyi güvenle değiştirecek durumda değil."""
+
+
+def count_entities(path: Path) -> int:
+    """Yayındaki dosyadaki kayıt sayısı (dosya yoksa 0)."""
+    if not path.exists():
+        return 0
+    with path.open(encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
+
+
+def decode_source(data: bytes) -> str:
+    """Kaynak baytlarını çözer: UTF-8 (BOM'lu/BOM'suz), değilse Türkçe Excel'in cp1254'ü."""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1254", errors="replace")
+
+
+def _guard_replacement(new_count: int, destination: Path) -> None:
+    """Boş ya da yarısından çoğu kaybolmuş sonuç yayındaki listenin yerine geçmez.
+
+    Kaynağın sütun düzeni değişince dönüştürücü sıfır (ya da birkaç) kayıt tanır; dosya yine de
+    yazılsaydı ertesi günkü taramalar dondurma listesine karşı "temiz" çıkardı.
+    """
+    if new_count == 0:
+        raise MasakListError("Kaynakta hiçbir kayıt tanınmadı; mevcut liste korundu.")
+    current = count_entities(destination)
+    if current >= MIN_GUARDED_SIZE and new_count < current / 2:
+        raise MasakListError(
+            f"Yeni liste {new_count} kayıt, yayındaki {current}; yarıdan fazla azaldığı için "
+            f"mevcut liste korundu. Azalma gerçekse eski dosyayı silip yeniden çalıştırın: "
+            f"{destination}"
+        )
+
+
 def build_dataset_file(
     content: str,
     destination: Path,
@@ -312,6 +403,7 @@ def build_dataset_file(
     """CSV içeriğini uçtan uca FtM dosyasına çevirir; yazılan varlık sayısını döndürür."""
     records = parse_csv(content)
     entities = to_ftm_entities(records, dataset_name=dataset_name, source_url=source_url)
+    _guard_replacement(len(entities), destination)
     written = write_entities_file(entities, destination)
     logger.info(
         "masak_veri_kumesi_yazildi",

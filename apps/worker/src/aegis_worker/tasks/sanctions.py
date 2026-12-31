@@ -20,11 +20,14 @@ Task idempotenttir: aynı gün iki kez koşarsa aynı satırları yeniden yazar.
 
 from __future__ import annotations
 
+import csv
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 import sentry_sdk
+from sqlalchemy.orm import Session
 
 from aegis_core.config import Settings, get_settings
 from aegis_core.logging import get_logger
@@ -40,40 +43,70 @@ logger = get_logger("aegis.worker.sanctions")
 
 
 def _load_masak_source(settings: Settings) -> str | None:
-    """MASAK kaynak içeriğini okur (önce yerel dosya, sonra URL); yoksa ``None``."""
+    """MASAK kaynak içeriğini okur (önce yerel dosya, sonra URL).
+
+    Kaynak hiç yapılandırılmamışsa ``None``. Yapılandırılmış ama okunamıyorsa ``MasakListError``:
+    ikisi aynı şey değildir, ikincisi alarmdır.
+    """
     if settings.masak_source_path:
         path = Path(settings.masak_source_path)
         if path.exists():
-            return path.read_text(encoding="utf-8-sig")
+            return masak.decode_source(path.read_bytes())
+        if not settings.masak_source_url:
+            raise masak.MasakListError(f"Kaynak dosya yok: {path}")
         logger.warning("masak_kaynak_dosyasi_yok", path=str(path))
     if settings.masak_source_url:
         try:
             response = httpx.get(settings.masak_source_url, timeout=60.0, follow_redirects=True)
             response.raise_for_status()
-        except httpx.HTTPError as exc:
-            logger.error("masak_kaynak_indirilemedi", error=str(exc))
-            return None
-        return response.text
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise masak.MasakListError(f"Kaynak indirilemedi: {exc}") from exc
+        return masak.decode_source(response.content)
     return None
 
 
-def _refresh_masak_dataset(settings: Settings) -> int | None:
-    """MASAK FtM dosyasını yeniden üretir; kaynak yoksa ``None`` döner (job düşmez)."""
-    content = _load_masak_source(settings)
-    if content is None:
-        logger.info("masak_kaynak_yapilandirilmamis")
-        return None
+def _refresh_masak_dataset(settings: Settings) -> tuple[int | None, str | None]:
+    """MASAK FtM dosyasını yeniden üretir: ``(kayıt sayısı, hata)``.
+
+    Adımın çökmesi OpenSanctions tazelik ölçümünü durdurmaz, ama koşu "tamam" da sayılmaz.
+    """
     try:
-        return masak.build_dataset_file(
+        content = _load_masak_source(settings)
+        if content is None:
+            logger.warning("masak_kaynak_yapilandirilmamis")
+            return None, None
+        count = masak.build_dataset_file(
             content,
             Path(settings.masak_entities_path),
             dataset_name=settings.masak_dataset_name,
             source_url=settings.masak_source_url,
         )
-    except (OSError, ValueError) as exc:
-        # MASAK adımının çökmesi, OpenSanctions tazelik ölçümünü de durdurmamalı.
+        return count, None
+    except (OSError, ValueError, csv.Error) as exc:
         logger.error("masak_veri_kumesi_uretilemedi", error=str(exc))
-        return None
+        sentry_sdk.capture_message(f"MASAK listesi yenilenemedi: {exc}", level="error")
+        return None, str(exc)
+
+
+def _apply_masak_state(session: Session, settings: Settings) -> SanctionsDataset:
+    """MASAK satırının tarihini motorun indeksleme anından değil, listenin kendisinden alır.
+
+    yente özel kümede yalnız indeksleme zamanını bildirir; kaynak aylardır yenilenemese de liste
+    "bugün güncellendi" görünürdü. Liste hiç yüklenmemişse satır yine yazılır ve bayat sayılır:
+    kullanıcı yurtiçi dondurma kararlarının taranmadığını görür.
+    """
+    row = session.get(SanctionsDataset, settings.masak_dataset_name)
+    if row is None:
+        row = SanctionsDataset(name=settings.masak_dataset_name, title=masak.DEFAULT_DATASET_TITLE)
+        session.add(row)
+    path = Path(settings.masak_entities_path)
+    row.entity_count = masak.count_entities(path)
+    row.last_export_at = (
+        datetime.fromtimestamp(path.stat().st_mtime, UTC) if row.entity_count else None
+    )
+    row.checked_at = datetime.now(UTC)
+    session.flush()
+    return row
 
 
 def _report_staleness(datasets: list[SanctionsDataset], threshold_hours: int) -> list[str]:
@@ -98,7 +131,7 @@ def _report_staleness(datasets: list[SanctionsDataset], threshold_hours: int) ->
 def sync_sanctions_data() -> dict[str, Any]:
     """Yaptırım verisini yeniler ve tazeliği ölçer (günlük, beat ile programlı)."""
     settings = get_settings()
-    masak_entities = _refresh_masak_dataset(settings)
+    masak_entities, masak_error = _refresh_masak_dataset(settings)
 
     client = SyncYenteClient(
         settings.yente_url,
@@ -113,6 +146,9 @@ def sync_sanctions_data() -> dict[str, Any]:
         try:
             with get_session_factory()() as session, session.begin():
                 rows = refresh_dataset_state_sync(session, client)
+                masak_row = _apply_masak_state(session, settings)
+                if masak_row not in rows:
+                    rows.append(masak_row)
                 stale = _report_staleness(list(rows), settings.sanctions_staleness_hours)
                 dataset_count = len(rows)
         except YenteError as exc:
@@ -123,6 +159,7 @@ def sync_sanctions_data() -> dict[str, Any]:
                 "ok": False,
                 "error": str(exc),
                 "masak_entities": masak_entities,
+                "masak_error": masak_error,
                 "reindex_triggered": reindexed,
             }
     finally:
@@ -133,12 +170,14 @@ def sync_sanctions_data() -> dict[str, Any]:
         datasets=dataset_count,
         stale=len(stale),
         masak_entities=masak_entities,
+        masak_error=masak_error,
         reindex_triggered=reindexed,
     )
     return {
-        "ok": True,
+        "ok": masak_error is None,
         "datasets": dataset_count,
         "stale": stale,
         "masak_entities": masak_entities,
+        "masak_error": masak_error,
         "reindex_triggered": reindexed,
     }

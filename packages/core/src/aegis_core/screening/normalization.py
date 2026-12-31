@@ -48,6 +48,18 @@ _ASCII_FOLD = str.maketrans(
         "û": "u",
         "ê": "e",
         "ô": "o",
+        # NFKD ayrıştırmasının indirgeyemediği harfler; düşerlerse ad ASCII listede bulunamaz.
+        "ə": "a",
+        "ø": "o",
+        "ł": "l",
+        "đ": "d",
+        "ð": "d",
+        "þ": "th",
+        "ß": "ss",
+        "æ": "ae",
+        "œ": "oe",
+        "ħ": "h",
+        "ŋ": "n",
     }
 )
 
@@ -97,7 +109,10 @@ def canonicalize(text: str) -> str:
     """
     normalized = unicodedata.normalize("NFC", text)
     lowered = turkish_lower(normalized)
-    spaced = _NON_ALNUM.sub(" ", lowered)
+    # Önce başka bir yazılımda küçültülmüş "İ", ``i`` + U+0307 olarak gelir ve NFC birleştirmez;
+    # işaret ayraç sayılsaydı "i̇stanbul" iki kelimeye bölünürdü. Birleşemeyen işaret atılır.
+    unmarked = "".join(ch for ch in lowered if not unicodedata.combining(ch))
+    spaced = _NON_ALNUM.sub(" ", unmarked)
     return _WHITESPACE.sub(" ", spaced).strip()
 
 

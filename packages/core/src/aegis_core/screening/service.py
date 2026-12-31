@@ -225,6 +225,7 @@ async def load_dataset_versions(session: AsyncSession) -> dict[str, Any]:
         row.name: {
             "version": row.version,
             "last_export_at": row.last_export_at.isoformat() if row.last_export_at else None,
+            "entity_count": row.entity_count,
         }
         for row in rows
     }
@@ -706,6 +707,28 @@ async def fail_screening(
         actor_role=actor_role,
         error=error,
     )
+
+
+async def fail_stuck_screenings(session: AsyncSession, *, older_than: datetime) -> int:
+    """İşçisi kaybolmuş koşuları kapatır (kiracı oturumunda çağrılır); kapatılan sayısı."""
+    stuck = list(
+        await session.scalars(
+            select(Screening)
+            .where(
+                Screening.status.in_([ScreeningStatus.QUEUED.value, ScreeningStatus.RUNNING.value]),
+                Screening.created_at < older_than,
+            )
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for screening in stuck:
+        await fail_screening(
+            session,
+            screening,
+            error="Tarama kuyrukta kaldı ve koşmadı; yeniden başlatın.",
+            actor_role="worker",
+        )
+    return len(stuck)
 
 
 async def get_screening(session: AsyncSession, screening_id: uuid.UUID) -> Screening | None:

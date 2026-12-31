@@ -107,7 +107,11 @@ class AmbiguousProposalError(RuntimeError):
     """Öneri kabul edilemedi: hangi varlığa bağlanacağı belirsiz — kullanıcı seçmeli."""
 
     def __init__(self, candidates: list[ResolutionCandidate]) -> None:
-        super().__init__("Kişi kütükte birden çok kayda benziyor; seçim gerekiyor.")
+        super().__init__(
+            "Kütükte bu ada benzeyen bir kayıt var; aynı kişi olup olmadığını seçin."
+            if len(candidates) == 1
+            else "Kütükte bu ada benzeyen birden çok kayıt var; hangisi olduğunu seçin."
+        )
         self.candidates = candidates
 
 

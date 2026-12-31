@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import create_engine, text
 
+from aegis_api.routers.v1 import members
 from aegis_core.config import get_settings
 from aegis_core.notifications.email import OutgoingEmail
 
@@ -179,7 +180,23 @@ def _concurrently(client: TestClient, calls: list[tuple[str, str, str, Any]]) ->
     return client.portal.call(run)
 
 
-def test_eszamanli_iki_sahip_dusurme_kurumu_sahipsiz_birakmaz(api_client: TestClient) -> None:
+def test_eszamanli_iki_sahip_dusurme_kurumu_sahipsiz_birakmaz(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Rol her istekte veritabanından okunur: biri ötekinden önce biterse ikinci istek kilide
+    # varmadan 403 alır. Yarışı sınamak için ikisi de yetkiyi geçip kilidin önünde buluşur.
+    real_lock = members._lock_team
+    arrived: list[None] = []
+    both = asyncio.Event()
+
+    async def lock_together(session: Any, principal: Any) -> None:
+        arrived.append(None)
+        if len(arrived) == 2:
+            both.set()
+        await asyncio.wait_for(both.wait(), timeout=10)
+        await real_lock(session, principal)
+
+    monkeypatch.setattr(members, "_lock_team", lock_together)
     tenant = _register(api_client, "yaris", "s@yaris.example")
     a = _login(api_client, "s@yaris.example").json()["access_token"]
     b = uye_token(tenant, "owner")
@@ -192,6 +209,7 @@ def test_eszamanli_iki_sahip_dusurme_kurumu_sahipsiz_birakmaz(api_client: TestCl
             ("PATCH", f"/api/v1/members/{id_a}", b, role),
         ],
     )
+    assert len(arrived) == 2
     assert statuses == [200, 400]
 
 

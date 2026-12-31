@@ -198,10 +198,15 @@
           "open_count": {
             "title": "Open Count",
             "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "items",
+          "total",
           "open_count"
         ],
         "title": "AlertListResponse",
@@ -761,10 +766,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "BatchListResponse",
         "type": "object"
@@ -1413,10 +1423,15 @@
           },
           "summary": {
             "$ref": "#/components/schemas/CaseSummary"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "items",
+          "total",
           "summary"
         ],
         "title": "CaseListResponse",
@@ -5790,6 +5805,40 @@
         "title": "ScreeningListResponse",
         "type": "object"
       },
+      "ScreeningOverviewResponse": {
+        "description": "Panel sayaçları: bütün güncel koşulardan (yenisi tamamlanmış eski koşu sayılmaz).",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "queue_total": {
+            "title": "Queue Total",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "failed",
+          "pending",
+          "confirmed",
+          "queue_total"
+        ],
+        "title": "ScreeningOverviewResponse",
+        "type": "object"
+      },
       "ScreeningResponse": {
         "description": "Tarama koşusu (liste görünümü).",
         "properties": {
@@ -6267,10 +6316,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "SibListe",
         "type": "object"
@@ -8488,6 +8542,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -9677,6 +9742,17 @@
               "maximum": 200,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
               "type": "integer"
             }
           },
@@ -13191,6 +13267,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -14387,7 +14474,7 @@
     },
     "/api/v1/screenings": {
       "get": {
-        "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).",
+        "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.",
         "operationId": "list_screenings_api_v1_screenings_get",
         "parameters": [
           {
@@ -14411,6 +14498,16 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "needs_action",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Needs Action",
+              "type": "boolean"
             }
           },
           {
@@ -14761,6 +14858,72 @@
           }
         },
         "summary": "Screen Entity",
+        "tags": [
+          "screenings"
+        ]
+      }
+    },
+    "/api/v1/screenings/overview": {
+      "get": {
+        "description": "Panelin iş sayaçları; liste sayfa sınırından bağımsızdır.",
+        "operationId": "get_overview_api_v1_screenings_overview_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Overview",
         "tags": [
           "screenings"
         ]
@@ -15196,6 +15359,17 @@
               "maximum": 200,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
               "type": "integer"
             }
           },

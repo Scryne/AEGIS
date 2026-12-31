@@ -2280,7 +2280,7 @@
         {
           "name": "List Screenings",
           "request": {
-            "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).",
+            "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.",
             "header": [
               {
                 "key": "X-API-Key",
@@ -2404,6 +2404,29 @@
                 ":entity_id"
               ],
               "raw": "{{baseUrl}}/screenings/from-entity/:entity_id"
+            }
+          }
+        },
+        {
+          "name": "Get Overview",
+          "request": {
+            "description": "Panelin iş sayaçları; liste sayfa sınırından bağımsızdır.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "screenings",
+                "overview"
+              ],
+              "raw": "{{baseUrl}}/screenings/overview"
             }
           }
         },

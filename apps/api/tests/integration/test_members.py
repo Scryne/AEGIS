@@ -11,16 +11,13 @@ Doğrulanan garantiler:
 
 from __future__ import annotations
 
-import os
-import time
-import uuid
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 
 from aegis_core.notifications.email import OutgoingEmail
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -58,13 +55,7 @@ def _token_from_link(link: str) -> str:
 
 
 def _role_token(tenant_id: str, role: str) -> str:
-    return create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant_id),
-        role=role,
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    return uye_token(tenant_id, role)
 
 
 def test_invite_set_password_login_and_role_change(api_client: TestClient) -> None:
@@ -332,9 +323,6 @@ def test_removed_member_can_be_reinvited_with_new_role(api_client: TestClient) -
         api_client, owner, "uzman@ekip-geri.example", "analyst", "uzman-parola-1"
     )
     assert api_client.delete(f"/api/v1/members/{uid}", headers=_auth(owner)).status_code == 204
-    time.sleep(
-        1.1
-    )  # JWT iat saniye çözünürlüklü: iptal damgasıyla aynı saniyede verilen jeton da düşer
     davet = api_client.post(
         "/api/v1/members",
         json={"email": "uzman@ekip-geri.example", "role": "compliance_officer"},

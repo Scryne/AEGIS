@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
-import uuid
 from typing import Any
 
 import httpx
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 
 from aegis_core.screening.yente import YenteClient
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -114,13 +112,7 @@ def test_quality_measures_human_decisions_and_tracks_trend(api_client: TestClien
     ).json()["items"]
     assert len(events) == 2
 
-    analyst = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="analyst",
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    analyst = uye_token(tenant, "analyst")
     assert api_client.get("/api/v1/quality/matching", headers=_auth(analyst)).status_code == 403
     other, _ = _register(api_client, "kalite1b")
     assert api_client.get("/api/v1/quality/matching", headers=_auth(other)).json()["history"] == []

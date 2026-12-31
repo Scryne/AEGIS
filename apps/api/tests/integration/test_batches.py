@@ -7,16 +7,15 @@ yente ``httpx.MockTransport`` ile taklit edilir; taklit, sorgudaki ada bakarak y
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from typing import Any
 
 import httpx
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 
 from aegis_core.screening.yente import YenteClient
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -217,13 +216,7 @@ def test_batch_end_to_end(api_client: TestClient) -> None:
     assert {"batch.create", "batch.start", "batch.row_resolve", "batch.complete"} <= actions
 
     # Denetçi okur, başlatamaz; başka kiracı göremez.
-    auditor = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="auditor",
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    auditor = uye_token(tenant, "auditor")
     assert api_client.get(f"/api/v1/batches/{bid}", headers=_auth(auditor)).status_code == 200
     assert (
         api_client.post(f"/api/v1/batches/{bid}/cancel", headers=_auth(auditor)).status_code == 403

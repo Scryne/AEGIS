@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import uuid
-
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -80,13 +76,7 @@ def test_score_breakdown_snapshot_and_ubo_trigger(api_client: TestClient) -> Non
     ).json()
     assert events["total"] == 2
 
-    auditor = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="auditor",
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    auditor = uye_token(tenant, "auditor")
     assert (
         api_client.get(f"/api/v1/reports/score/{sirket}", headers=_auth(auditor)).status_code == 200
     )

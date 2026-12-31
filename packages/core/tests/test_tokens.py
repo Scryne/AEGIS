@@ -73,7 +73,9 @@ def test_expired_token_rejected() -> None:
 
 def test_reset_token_is_single_purpose() -> None:
     uid = uuid.uuid4()
-    reset = create_password_reset_token(user_id=uid, secret=SECRET, expires_in_minutes=30)
+    reset = create_password_reset_token(
+        user_id=uid, hashed_password="ozet", secret=SECRET, expires_in_minutes=30
+    )
     assert decode_reset_token(reset, SECRET).sub == str(uid)
     # reset token bir access token olarak çözülemez (şema/tür uymaz)
     with pytest.raises(jwt.InvalidTokenError):

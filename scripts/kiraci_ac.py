@@ -107,6 +107,7 @@ async def run(
                         org, owner = await find_owner(session, args.slug)
                         tenant_id, org_name = org.id, org.name
                         owner_id, owner_email = owner.id, owner.email
+                        password_hash = owner.hashed_password
                     else:
                         result = await provision_tenant(
                             session,
@@ -117,11 +118,13 @@ async def run(
                             plan_code=args.plan,
                             today=datetime.now(UTC).date(),
                         )
+                        password_hash = None  # yeni sahip parolasız açılır
                         tenant_id, owner_id = result.tenant_id, result.owner_user_id
                         owner_email, org_name = args.sahip_eposta.strip(), args.ad.strip()
                         print(f"Kurum açıldı: {result.slug} ({tenant_id}) plan={result.plan_code}")
                 link = create_invite_link(
                     user_id=owner_id,
+                    hashed_password=password_hash,
                     secret=settings.auth_secret,
                     web_base_url=settings.web_base_url,
                     valid_hours=args.gecerlilik_saat,

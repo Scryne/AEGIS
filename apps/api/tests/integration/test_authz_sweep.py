@@ -7,13 +7,11 @@ denetçinin hiçbir yazma ucunda 2xx alamadığı denetlenir (gövde geçersiz o
 
 from __future__ import annotations
 
-import os
 import uuid
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -75,13 +73,7 @@ def test_auditor_cannot_write_anywhere(api_client: TestClient) -> None:
         },
     )
     tenant = uuid.UUID(reg.json()["tenant_id"])
-    auditor = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=tenant,
-        role="auditor",
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    auditor = uye_token(tenant, "auditor")
     headers = {"Authorization": f"Bearer {auditor}"}
     wrote = []
     writes = [r for r in _routes(api_client) if r[0] != "GET"]

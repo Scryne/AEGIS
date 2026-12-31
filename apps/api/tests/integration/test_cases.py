@@ -6,16 +6,15 @@ diff → alert → case → re-scored dossier"*. yente ``httpx.MockTransport`` i
 
 from __future__ import annotations
 
-import os
 import uuid
 from typing import Any
 
 import httpx
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 
 from aegis_core.screening.yente import YenteClient
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -78,13 +77,7 @@ def _register(client: TestClient, slug: str) -> tuple[str, str]:
 
 
 def _role_token(tenant: str, role: str) -> str:
-    return create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role=role,
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    return uye_token(tenant, role)
 
 
 def _watched_entity(client: TestClient, token: str, name: str) -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import jwt
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, BackgroundTasks, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
@@ -17,10 +17,15 @@ from aegis_api.errors import (
     UnauthorizedError,
     ValidationFailedError,
 )
-from aegis_core.config import Settings
+from aegis_core.config import Environment, Settings
 from aegis_core.logging import get_logger
 from aegis_core.models import Role, User
-from aegis_core.notifications.email import EmailSendError, OutgoingEmail, default_sender
+from aegis_core.notifications.email import (
+    EmailSender,
+    EmailSendError,
+    OutgoingEmail,
+    default_sender,
+)
 from aegis_core.security.tokens import (
     TYPE_REFRESH,
     create_access_token,
@@ -35,7 +40,7 @@ from aegis_core.services.rate_limit import (
     check_rate_limit,
     reset_rate_limit,
 )
-from aegis_core.services.session_revocation import is_token_revoked
+from aegis_core.services.session_revocation import is_token_revoked, revoke_user_sessions
 
 logger = get_logger("aegis.api.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -97,13 +102,13 @@ class LoginRequest(BaseModel):
     """E-posta/parola ile giriş."""
 
     email: EmailStr
-    password: str
+    password: str = Field(max_length=1024)
 
 
 class RefreshRequest(BaseModel):
     """Yenileme token'ıyla yeni erişim token'ı talebi."""
 
-    refresh_token: str
+    refresh_token: str = Field(max_length=4096)
 
 
 class TokenResponse(BaseModel):
@@ -140,16 +145,16 @@ class PasswordResetRequest(BaseModel):
 class PasswordResetConfirm(BaseModel):
     """Parola sıfırlama onayı (token + yeni parola)."""
 
-    token: str
+    token: str = Field(max_length=4096)
     new_password: str = Field(min_length=8, max_length=128)
 
 
 class PasswordResetResponse(BaseModel):
     """Parola sıfırlama talebi yanıtı.
 
-    E-posta teslimi Phase 1'de (E1.6 onboarding) bağlanır; production'da yanıt
-    her zaman aynıdır (kullanıcı numaralandırmasını önler). development ortamında
-    ``reset_token`` doğrudan döner — teslimat altyapısı olmadan test/geliştirme için.
+    Yanıt hesap olsa da olmasa da aynıdır (kullanıcı numaralandırmasını önler). Yalnız
+    ``development`` ortamında ``reset_token`` doğrudan döner; staging dahil başka hiçbir
+    ortamda dönmez (dönseydi adresi bilen herkes parolayı değiştirebilirdi).
     """
 
     ok: bool = True
@@ -286,6 +291,14 @@ async def me(principal: PrincipalDep, session: SessionDep) -> UserResponse:
     )
 
 
+async def _send_reset_email(sender: EmailSender, message: OutgoingEmail) -> None:
+    try:
+        await sender.send(message)
+    except EmailSendError as exc:
+        # Yanıt çoktan döndü ve değişmez: e-posta durumu hesabın varlığını ele vermemeli.
+        logger.error("parola_sifirlama_epostasi_gitmedi", error=str(exc))
+
+
 @router.post(
     "/password-reset/request",
     response_model=PasswordResetResponse,
@@ -297,11 +310,12 @@ async def password_reset_request(
     session: SessionDep,
     redis: RedisDep,
     settings: SettingsDep,
+    background: BackgroundTasks,
 ) -> PasswordResetResponse:
-    """Parola sıfırlama token'ı üretir (e-posta teslimi E1.6'da bağlanır).
+    """Parola sıfırlama bağlantısını e-postayla gönderir.
 
-    Kullanıcı yoksa da 202 döner (numaralandırmayı önler). development ortamında
-    token yanıtta gelir; production'da yalnızca loglanır/e-postalanır.
+    Kullanıcı yoksa da 202 döner. E-posta yanıttan **sonra** gider: SMTP süresi beklenseydi
+    yanıtın gecikmesi hesabın var olduğunu ele verirdi.
     """
     await _enforce_auth_rate_limit(
         request, redis, settings, scope="password-reset", email=body.email
@@ -313,6 +327,7 @@ async def password_reset_request(
         return PasswordResetResponse()
     token = create_password_reset_token(
         user_id=user.id,
+        hashed_password=user.hashed_password,
         secret=settings.auth_secret,
         expires_in_minutes=settings.password_reset_expire_minutes,
     )
@@ -320,32 +335,34 @@ async def password_reset_request(
     sender = default_sender(settings)
     if sender.configured:
         link = f"{settings.web_base_url.rstrip('/')}/reset-password?token={token}"
-        try:
-            await sender.send(
-                OutgoingEmail(
-                    to=(user.email,),
-                    subject="AEGIS parola sıfırlama",
-                    body=(
-                        "Parolanızı sıfırlamak için bağlantıyı açın:\n\n"
-                        f"{link}\n\n"
-                        f"Bağlantı {settings.password_reset_expire_minutes} dakika geçerlidir. "
-                        "Bu talebi siz yapmadıysanız e-postayı yok sayın."
-                    ),
-                )
-            )
-        except EmailSendError as exc:
-            # Yanıt değişmez: e-posta durumu hesabın varlığını ele vermemeli.
-            logger.error("parola_sifirlama_epostasi_gitmedi", error=str(exc))
-    return PasswordResetResponse(reset_token=None if settings.is_production else token)
+        background.add_task(
+            _send_reset_email,
+            sender,
+            OutgoingEmail(
+                to=(user.email,),
+                subject="AEGIS parola sıfırlama",
+                body=(
+                    "Parolanızı sıfırlamak için bağlantıyı açın:\n\n"
+                    f"{link}\n\n"
+                    f"Bağlantı {settings.password_reset_expire_minutes} dakika geçerlidir ve "
+                    "bir kez kullanılabilir. "
+                    "Bu talebi siz yapmadıysanız e-postayı yok sayın."
+                ),
+            ),
+        )
+    return PasswordResetResponse(
+        reset_token=token if settings.environment is Environment.DEVELOPMENT else None
+    )
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
 async def password_reset_confirm(
     body: PasswordResetConfirm,
     session: SessionDep,
+    redis: RedisDep,
     settings: SettingsDep,
 ) -> None:
-    """Sıfırlama token'ını doğrular ve yeni parolayı yazar."""
+    """Sıfırlama token'ını doğrular, yeni parolayı yazar ve açık oturumları kapatır."""
     if settings.auth_secret is None:
         raise UnauthorizedError("Sunucu kimlik doğrulaması yapılandırılmamış (AUTH_SECRET).")
     try:
@@ -354,8 +371,18 @@ async def password_reset_confirm(
     except (jwt.PyJWTError, ValueError) as exc:
         raise ValidationFailedError("Geçersiz veya süresi dolmuş sıfırlama token'ı.") from exc
     async with session.begin():
-        updated = await auth_service.set_password(
-            session, user_id=user_id, new_password=body.new_password
+        updated = await auth_service.reset_password(
+            session,
+            user_id=user_id,
+            fingerprint=payload.pwf,
+            secret=settings.auth_secret,
+            new_password=body.new_password,
         )
-    if not updated:
-        raise ValidationFailedError("Geçersiz sıfırlama token'ı.")
+        if not updated:
+            raise ValidationFailedError(
+                "Bu bağlantı kullanılmış ya da geçersiz; yeni bir bağlantı isteyin."
+            )
+        # Parola ele geçmiş olabilir: eski jetonlar düşer. İptal yazılamazsa parola da değişmez.
+        await revoke_user_sessions(
+            redis, user_id, ttl_seconds=settings.refresh_token_expire_days * 24 * 3600
+        )

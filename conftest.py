@@ -25,6 +25,23 @@ if sys.platform == "win32":
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
+
+def _yerel_ayarlari_kes() -> None:
+    """Testler geliştiricinin ``.env``ini ve kabuk değişkenlerini görmez.
+
+    Kesilmezse yalnız sunucu adı taklit edilen bir test gerçek SMTP kullanıcı/parolasını ya da
+    depo anahtarını taşırdı; CI'da ``.env`` olmadığı için bu hiç görünmezdi
+    (``packages/core/tests/test_ayar_yalitimi.py`` kanıtlar).
+    """
+    from aegis_core.config import Settings
+
+    Settings.model_config["env_file"] = None
+    for name in Settings.model_fields:
+        os.environ.pop(name.upper(), None)
+
+
+_yerel_ayarlari_kes()
+
 APP_ROLE = "aegis_app"
 APP_PASSWORD = "aegis_app"
 TEST_AUTH_SECRET = "test-secret-please-change-in-prod-0123456789"

@@ -6,6 +6,8 @@ bir refresh token'ı erişim token'ı yerine (veya tersine) kullanılamaz.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -27,7 +29,7 @@ class TokenPayload(BaseModel):
     role: str  # RBAC rolü
     typ: str  # token türü (access | refresh)
     exp: int  # sona erme (unix epoch)
-    iat: int | None = None  # verilme anı; oturum iptal damgasıyla karşılaştırılır
+    iat: float | None = None  # verilme anı (kesirli); oturum iptal damgasıyla karşılaştırılır
 
 
 class ResetTokenPayload(BaseModel):
@@ -36,6 +38,7 @@ class ResetTokenPayload(BaseModel):
     sub: str  # user id
     typ: str  # "reset"
     exp: int
+    pwf: str  # üretildiği andaki parolanın parmak izi (tek kullanım)
 
 
 def _encode(payload: dict[str, object], secret: str) -> str:
@@ -53,7 +56,7 @@ def create_access_token(
             "tenant_id": str(tenant_id),
             "role": role,
             "typ": TYPE_ACCESS,
-            "iat": int(now.timestamp()),
+            "iat": now.timestamp(),
             "exp": int((now + timedelta(minutes=expires_in_minutes)).timestamp()),
         },
         secret,
@@ -71,21 +74,32 @@ def create_refresh_token(
             "tenant_id": str(tenant_id),
             "role": role,
             "typ": TYPE_REFRESH,
-            "iat": int(now.timestamp()),
+            "iat": now.timestamp(),
             "exp": int((now + timedelta(days=expires_in_days)).timestamp()),
         },
         secret,
     )
 
 
-def create_password_reset_token(*, user_id: uuid.UUID, secret: str, expires_in_minutes: int) -> str:
-    """Kısa ömürlü, tek amaçlı bir parola sıfırlama token'ı üretir."""
+def password_fingerprint(*, user_id: uuid.UUID, hashed_password: str | None, secret: str) -> str:
+    """Parola özetinin anahtarlı parmak izi; özeti ele vermez, parola değişince değişir."""
+    message = f"{user_id}:{hashed_password or ''}".encode()
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()[:32]
+
+
+def create_password_reset_token(
+    *, user_id: uuid.UUID, hashed_password: str | None, secret: str, expires_in_minutes: int
+) -> str:
+    """Kısa ömürlü, tek amaçlı ve tek kullanımlık bir parola sıfırlama token'ı üretir."""
     now = datetime.now(UTC)
     return _encode(
         {
             "sub": str(user_id),
             "typ": TYPE_RESET,
-            "iat": int(now.timestamp()),
+            "pwf": password_fingerprint(
+                user_id=user_id, hashed_password=hashed_password, secret=secret
+            ),
+            "iat": now.timestamp(),
             "exp": int((now + timedelta(minutes=expires_in_minutes)).timestamp()),
         },
         secret,

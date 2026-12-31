@@ -23,6 +23,7 @@ from aegis_core.observability import bind_sentry_tags
 from aegis_core.screening.yente import YenteClient
 from aegis_core.security.api_keys import PREFIX as API_KEY_PREFIX
 from aegis_core.security.tokens import TYPE_ACCESS, decode_token
+from aegis_core.services import auth as auth_service
 from aegis_core.services.rate_limit import RateLimitExceededError, check_rate_limit
 from aegis_core.services.session_revocation import is_token_revoked
 
@@ -98,18 +99,20 @@ async def get_principal(
     token = _bearer_token(authorization)
     try:
         payload = decode_token(token, settings.auth_secret, expected_type=TYPE_ACCESS)
-        principal = Principal(
-            user_id=uuid.UUID(payload.sub),
-            tenant_id=uuid.UUID(payload.tenant_id),
-            role=Role(payload.role),
-        )
+        user_id, tenant_id = uuid.UUID(payload.sub), uuid.UUID(payload.tenant_id)
     except (jwt.PyJWTError, ValueError) as exc:
         # ValueError: imzası geçerli ama claim'i çözümsüz token (ör. UUID olmayan
-        # sub veya artık tanımlı olmayan rol) 500 değil 401 üretmeli.
+        # sub) 500 değil 401 üretmeli.
         raise UnauthorizedError("Geçersiz veya süresi dolmuş token.") from exc
     # Ekipten çıkarılan kullanıcının elindeki jeton süresi dolmadan da geçersizdir.
-    if await is_token_revoked(request.app.state.redis, principal.user_id, payload.iat):
+    if await is_token_revoked(request.app.state.redis, user_id, payload.iat):
         raise UnauthorizedError("Oturum sonlandırıldı; yeniden giriş yapın.")
+    # Rol jetondan değil üyelikten okunur: düşürülen rol ve kapatılan hesap hemen etkilidir.
+    async with _session_factory(request)() as session:
+        role = await auth_service.current_role(session, user_id=user_id, tenant_id=tenant_id)
+    if role is None:
+        raise UnauthorizedError("Bu kurumda etkin bir üyeliğiniz yok; yeniden giriş yapın.")
+    principal = Principal(user_id=user_id, tenant_id=tenant_id, role=role)
     # Hata raporları kiracı/kullanıcı korelasyonu taşır (yalnız ID — PII değil).
     bind_sentry_tags(tenant_id=principal.tenant_id, user_id=principal.user_id)
     return principal

@@ -8,17 +8,14 @@ disclaimer"*. Rehber: MSK-RHB-ŞİB-018-1.0 (SMMM).
 from __future__ import annotations
 
 import io
-import os
-import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from aegis_test_uyelik import uye_token
 from docx import Document
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -52,13 +49,7 @@ def _register(client: TestClient, slug: str) -> tuple[str, str]:
 
 
 def _role_token(tenant_id: str, role: str) -> str:
-    return create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant_id),
-        role=role,
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    return uye_token(tenant_id, role)
 
 
 def _entity(client: TestClient, token: str, **body: Any) -> str:

@@ -7,7 +7,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Self
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 MIN_AUTH_SECRET_LENGTH = 32  # HS256 için RFC 7518 §3.2 önerisi
@@ -130,7 +130,8 @@ class Settings(BaseSettings):
     # ── Saklama süresi (KVKK, Invariant 4) — E1.2 ────────────────────────────
     # Belge/dosya saklama süresi (yıl); ilişki bitiminden itibaren ≥5 yıl. İmha
     # job'ı (aegis_worker.tasks.retention) şimdilik kuru çalışır; E3.7'de silmeye döner.
-    document_retention_years: int = 5
+    # 5'in altı kabul edilmez: saklama süresi yalnız uzatılabilir.
+    document_retention_years: int = Field(default=5, ge=5)
 
     # ── Gözlemlenebilirlik ────────────────────────────────────────────────────
     sentry_dsn: str | None = None
@@ -199,6 +200,11 @@ class Settings(BaseSettings):
                 )
             if self.debug:
                 raise ValueError("Production'da DEBUG=true olamaz.")
+            if self.webhook_allow_http or self.webhook_allow_private:
+                raise ValueError(
+                    "Production'da WEBHOOK_ALLOW_HTTP ve WEBHOOK_ALLOW_PRIVATE açılamaz: "
+                    "müşterinin verdiği adres iç ağa istek attırabilirdi."
+                )
         return self
 
     @property

@@ -7,14 +7,11 @@ hesaba girmemesi, sonucun girdileriyle saklanması ve olay zincirine yazılması
 
 from __future__ import annotations
 
-import os
-import uuid
 from typing import Any
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -137,13 +134,7 @@ def test_person_target_rejected_and_auditor_cannot_compute(api_client: TestClien
     assert api_client.post(f"/api/v1/entities/{kisi}/ubo", headers=_auth(token)).status_code == 400
 
     sirket = _entity(api_client, token, "Denetim A.Ş.", "Company")
-    auditor = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="auditor",
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    auditor = uye_token(tenant, "auditor")
     assert (
         api_client.post(f"/api/v1/entities/{sirket}/ubo", headers=_auth(auditor)).status_code == 403
     )

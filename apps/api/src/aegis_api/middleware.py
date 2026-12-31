@@ -7,6 +7,7 @@ istemci kopuşunu görmesini engeller.
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -15,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from aegis_core.logging import request_id_var
 
 REQUEST_ID_HEADER = "X-Request-ID"
+_VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 class RequestContextMiddleware:
@@ -28,7 +30,9 @@ class RequestContextMiddleware:
             await self.app(scope, receive, send)
             return
 
-        request_id = Headers(scope=scope).get(REQUEST_ID_HEADER) or uuid.uuid4().hex
+        supplied = Headers(scope=scope).get(REQUEST_ID_HEADER) or ""
+        # İstemcinin değeri log'a ve yanıta girer: yalnız kısa ve düz bir kimlik kabul edilir.
+        request_id = supplied if _VALID_REQUEST_ID.fullmatch(supplied) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
 
         async def send_with_request_id(message: Message) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Request, Response, status
 from redis.asyncio import Redis
 from sqlalchemy import text
@@ -9,9 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aegis_api.schemas import HealthResponse, ReadinessComponent, ReadinessResponse
 from aegis_core.config import get_settings
+from aegis_core.logging import get_logger
 from aegis_core.screening.yente import YenteClient
 
+logger = get_logger("aegis.api.health")
 router = APIRouter(tags=["health"])
+
+PROBE_TIMEOUT_SECONDS = 5.0
 
 
 @router.get("/healthz", response_model=HealthResponse)
@@ -20,23 +26,32 @@ async def healthz() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+def _unreachable(name: str, exc: Exception, *, required: bool = True) -> ReadinessComponent:
+    """Uç herkese açıktır: ham hata (sunucu adı, port, kullanıcı) yalnız log'a yazılır."""
+    logger.warning("hazirlik_yoklamasi_basarisiz", component=name, error=str(exc))
+    return ReadinessComponent(
+        name=name, healthy=False, detail="Bileşene ulaşılamıyor.", required=required
+    )
+
+
 async def _check_database(engine: AsyncEngine) -> ReadinessComponent:
     """Uygulamanın havuzlu engine'i üzerinden DB erişimini yoklar."""
     try:
-        async with engine.connect() as conn:
+        async with asyncio.timeout(PROBE_TIMEOUT_SECONDS), engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         return ReadinessComponent(name="database", healthy=True)
     except Exception as exc:
-        return ReadinessComponent(name="database", healthy=False, detail=str(exc))
+        return _unreachable("database", exc)
 
 
 async def _check_redis() -> ReadinessComponent:
     client: Redis = Redis.from_url(get_settings().redis_url)
     try:
-        await client.ping()
+        async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+            await client.ping()
         return ReadinessComponent(name="redis", healthy=True)
     except Exception as exc:
-        return ReadinessComponent(name="redis", healthy=False, detail=str(exc))
+        return _unreachable("redis", exc)
     finally:
         await client.aclose()
 
@@ -46,7 +61,7 @@ async def _check_yente(client: YenteClient) -> ReadinessComponent:
     try:
         healthy = await client.is_ready()
     except Exception as exc:
-        return ReadinessComponent(name="yente", healthy=False, detail=str(exc), required=False)
+        return _unreachable("yente", exc, required=False)
     return ReadinessComponent(
         name="yente",
         healthy=healthy,

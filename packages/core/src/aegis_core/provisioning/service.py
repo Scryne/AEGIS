@@ -9,12 +9,13 @@ from datetime import date
 from urllib.parse import quote
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegis_core.billing.plans import PLANS
 from aegis_core.db.tenant import set_tenant_context
 from aegis_core.models import AuditAction, Membership, Organization, Role, User
+from aegis_core.security.emails import normalize_email as canonical_email
 from aegis_core.security.tokens import create_password_reset_token
 from aegis_core.services.audit import record_event
 
@@ -47,7 +48,7 @@ class InviteResult:
 def normalize_email(value: str) -> str:
     """Kayıt ucuyla (``EmailStr``) aynı biçim: girişte aynı adres eşleşsin."""
     try:
-        return str(_EMAIL.validate_python(value.strip()))
+        return canonical_email(str(_EMAIL.validate_python(value.strip())))
     except ValidationError as exc:
         raise ProvisionError("Sahip e-postası geçerli değil.") from exc
 
@@ -84,7 +85,7 @@ async def provision_tenant(
 
     if await session.scalar(select(Organization.id).where(Organization.slug == org_slug)):
         raise ProvisionError(f"Bu kısa adla bir kurum zaten var: {org_slug}")
-    if await session.scalar(select(User.id).where(User.email == email)):
+    if await session.scalar(select(User.id).where(func.lower(User.email) == email)):
         # Phase 1: kullanıcı başına tek kurum (auth.get_membership). Var olan hesabı başka
         # kuruma bağlamak, o kişinin eski kurumdaki erişimini belirsizleştirirdi.
         raise ProvisionError("Bu e-postayla bir kullanıcı zaten var; başka bir adres verin.")
@@ -152,12 +153,20 @@ def validate_invite_hours(valid_hours: int) -> None:
 
 
 def create_invite_link(
-    *, user_id: uuid.UUID, secret: str, web_base_url: str, valid_hours: int
+    *,
+    user_id: uuid.UUID,
+    hashed_password: str | None,
+    secret: str,
+    web_base_url: str,
+    valid_hours: int,
 ) -> str:
     """Sahibin parola belirleyeceği bağlantı (parola sıfırlama jetonu, süreli)."""
     validate_invite_hours(valid_hours)
     token = create_password_reset_token(
-        user_id=user_id, secret=secret, expires_in_minutes=valid_hours * 60
+        user_id=user_id,
+        hashed_password=hashed_password,
+        secret=secret,
+        expires_in_minutes=valid_hours * 60,
     )
     return f"{web_base_url.rstrip('/')}/reset-password?token={quote(token)}"
 

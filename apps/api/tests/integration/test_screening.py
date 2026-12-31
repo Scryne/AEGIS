@@ -8,17 +8,16 @@ bir kapıda ölçülür (``evals/test_screening_recall.py``, ``-m screening``).
 
 from __future__ import annotations
 
-import os
 import uuid
 from typing import Any
 
 import httpx
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from aegis_core.screening.yente import YenteClient
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -40,13 +39,7 @@ def _register_and_login(client: TestClient, *, slug: str, email: str) -> tuple[s
 
 
 def _role_token(tenant_id: str, role: str) -> str:
-    return create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant_id),
-        role=role,
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    return uye_token(tenant_id, role)
 
 
 # ── yente taklidi ────────────────────────────────────────────────────────────

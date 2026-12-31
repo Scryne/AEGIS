@@ -33,3 +33,20 @@ def test_anahtarsiz_gelistirme_acilir() -> None:
 def test_bicimi_yanlis_anahtar_her_ortamda_reddedilir(anahtar: str) -> None:
     with pytest.raises(ValidationError, match="FIELD_ENCRYPTION_KEY"):
         Settings(environment="development", field_encryption_key=anahtar)
+
+
+def test_saklama_suresi_bes_yilin_altina_inemez() -> None:
+    with pytest.raises(ValidationError):
+        Settings(document_retention_years=4)
+
+
+@pytest.mark.parametrize("field", ["webhook_allow_http", "webhook_allow_private"])
+def test_uretimde_webhook_ic_aga_acilamaz(field: str) -> None:
+    base = {
+        "environment": "production",
+        "auth_secret": "x" * 40,
+        "field_encryption_key": generate_key(),
+    }
+    assert Settings(**base).is_production
+    with pytest.raises(ValidationError, match="WEBHOOK"):
+        Settings(**base, **{field: True})

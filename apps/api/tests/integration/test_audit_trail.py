@@ -13,14 +13,12 @@ Doğrulanan garantiler:
 from __future__ import annotations
 
 import os
-import uuid
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -152,28 +150,16 @@ def test_hash_chain_detects_dba_tampering(api_client: TestClient, admin_database
 
 def test_verify_endpoint_rbac(api_client: TestClient) -> None:
     tenant, _ = _register_and_login(api_client, slug="audit-rbac", email="r@audit.com")
-    secret = os.environ["AUTH_SECRET"]
+    os.environ["AUTH_SECRET"]
 
     # Analist zincir doğrulamasına erişemez (403).
-    analyst = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="analyst",
-        secret=secret,
-        expires_in_minutes=60,
-    )
+    analyst = uye_token(tenant, "analyst")
     forbidden = api_client.get("/api/v1/audit/verify", headers=_auth(analyst))
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "forbidden"
 
     # Salt-okunur denetçi (auditor) erişebilir.
-    auditor = create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant),
-        role="auditor",
-        secret=secret,
-        expires_in_minutes=60,
-    )
+    auditor = uye_token(tenant, "auditor")
     allowed = api_client.get("/api/v1/audit/verify", headers=_auth(auditor))
     assert allowed.status_code == 200
     assert allowed.json()["ok"] is True

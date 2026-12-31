@@ -36,16 +36,19 @@ async def test_damga_yokken_jeton_gecerli() -> None:
     assert await is_token_revoked(redis, uuid.uuid4(), None) is False  # type: ignore[arg-type]
 
 
-async def test_iptal_onceki_ve_ayni_saniyedeki_jetonu_dusurur(
+async def test_iptal_onceki_jetonu_dusurur_ayni_saniyede_sonrakini_dusurmez(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redis = _SahteRedis()
     uid = uuid.uuid4()
     monkeypatch.setattr(session_revocation.time, "time", lambda: 1_000_000.4)
     damga = await revoke_user_sessions(redis, uid, ttl_seconds=3600)  # type: ignore[arg-type]
-    assert damga == 1_000_000
+    assert damga == 1_000_000.4
     assert await is_token_revoked(redis, uid, 999_999) is True  # type: ignore[arg-type]
     assert await is_token_revoked(redis, uid, 1_000_000) is True  # type: ignore[arg-type]
+    assert await is_token_revoked(redis, uid, 1_000_000.4) is True  # type: ignore[arg-type]
+    # Parolasını sıfırlayıp aynı saniyede giren kişi oturumdan düşmez.
+    assert await is_token_revoked(redis, uid, 1_000_000.5) is False  # type: ignore[arg-type]
     assert await is_token_revoked(redis, uid, 1_000_001) is False  # type: ignore[arg-type]
 
 

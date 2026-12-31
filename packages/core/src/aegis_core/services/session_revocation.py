@@ -1,4 +1,4 @@
-"""Kullanıcı oturumlarını geçersiz kılma (ekipten çıkarma).
+"""Kullanıcı oturumlarını geçersiz kılma (ekipten çıkarma, parola sıfırlama).
 
 Erişim jetonları imzayla doğrulanır ve süreleri dolana kadar geçerlidir; üyelik silinse de
 elindeki jeton çalışmaya devam ederdi. Çıkarma anında Redis'e "bu kullanıcının bu andan önce
@@ -18,17 +18,17 @@ from redis.asyncio import Redis
 _KEY = "aegis:oturum-iptal:{user_id}"
 
 
-async def revoke_user_sessions(redis: Redis, user_id: uuid.UUID, *, ttl_seconds: int) -> int:
+async def revoke_user_sessions(redis: Redis, user_id: uuid.UUID, *, ttl_seconds: int) -> float:
     """Kullanıcının şimdiye kadar verilmiş tüm jetonlarını geçersiz kılar; damgayı döndürür."""
-    stamp = int(time.time())
-    await redis.set(_KEY.format(user_id=user_id), stamp, ex=max(1, ttl_seconds))
+    stamp = time.time()
+    await redis.set(_KEY.format(user_id=user_id), repr(stamp), ex=max(1, ttl_seconds))
     return stamp
 
 
-async def is_token_revoked(redis: Redis, user_id: uuid.UUID, issued_at: int | None) -> bool:
-    """Jeton iptal damgasından önce (ya da aynı saniyede) verildiyse True."""
+async def is_token_revoked(redis: Redis, user_id: uuid.UUID, issued_at: float | None) -> bool:
+    """Jeton iptal damgasından önce (ya da tam o anda) verildiyse True."""
     raw = await redis.get(_KEY.format(user_id=user_id))
     if raw is None:
         return False
     # iat taşımayan (eski biçim) jeton damga varken güvenilmez.
-    return issued_at is None or issued_at <= int(raw)
+    return issued_at is None or issued_at <= float(raw)

@@ -11,8 +11,7 @@ Ekip yönetimi yalnız sahibindir (``Role.OWNER``, Ürün Planı §6.3 "kullanı
   gider; değilse (ya da gönderim düşerse) yanıtta döner ve sahip kendisi iletir. Denetim
   olayına e-posta adresi yazılmaz (yalnız rol, kanal, teslim durumu).
 - **Rol değişikliği:** eski → yeni rol denetim izine düşer. Son sahip düşürülemez (kiracı
-  yönetilemez hâle gelirdi). Erişim jetonu rolü taşır; yeni rol, üyenin bir sonraki jeton
-  yenilemesinde (``/auth/refresh`` rolü veritabanından okur) geçerli olur.
+  yönetilemez hâle gelirdi). Rol her istekte üyelikten okunduğu için hemen geçerli olur.
 
 - **Çıkarma:** üyelik silinir, hesap kalır (denetim izi ve kararlar kişiye bağlı); elindeki
   jetonlar hemen geçersiz olur. Son sahip çıkarılamaz. Çıkarılan kişi yeniden davet edilebilir.
@@ -40,9 +39,10 @@ from aegis_api.dependencies import (
 )
 from aegis_api.errors import ConflictError, NotFoundError, UnauthorizedError, ValidationFailedError
 from aegis_core.logging import get_logger
-from aegis_core.models import AuditAction, Membership, Role, User
+from aegis_core.models import AuditAction, Membership, Organization, Role, User
 from aegis_core.notifications.email import EmailSendError, OutgoingEmail, default_sender
 from aegis_core.provisioning import create_invite_link
+from aegis_core.security.emails import normalize_email
 from aegis_core.services import audit as audit_service
 from aegis_core.services.session_revocation import revoke_user_sessions
 
@@ -143,6 +143,7 @@ async def _issue_invite(
         raise UnauthorizedError("Sunucu kimlik doğrulaması yapılandırılmamış (AUTH_SECRET).")
     link = create_invite_link(
         user_id=user.id,
+        hashed_password=user.hashed_password,
         secret=settings.auth_secret,
         web_base_url=settings.web_base_url,
         valid_hours=INVITE_VALID_HOURS,
@@ -183,8 +184,10 @@ async def invite_member(
     settings: SettingsDep,
 ) -> MemberInviteResponse:
     """Ekibe yeni üye davet eder (yalnız sahip). Üyelik, davet ve denetim olayı atomiktir."""
-    email = str(body.email)
-    user = await session.scalar(select(User).where(func.lower(User.email) == email.lower()))
+    email = normalize_email(str(body.email))
+    user = await session.scalar(
+        select(User).where(func.lower(User.email) == email).with_for_update()
+    )
     if user is not None:
         if await session.scalar(select(Membership.id).where(Membership.user_id == user.id)):
             raise ConflictError(
@@ -205,6 +208,16 @@ async def invite_member(
     session.add(Membership(user_id=user.id, organization_id=principal.tenant_id, role=body.role))
     await session.flush()
     return await _issue_invite(session, settings, principal, user=user, role=body.role)
+
+
+async def _lock_team(session: TenantSessionDep, principal: Principal) -> None:
+    """Ekip değişikliklerini kurum başına sıraya koyar.
+
+    Kilitsiz iki eşzamanlı istek "iki sahip var" görüp ikisini de düşürür, kurum sahipsiz kalırdı.
+    """
+    await session.execute(
+        select(Organization.id).where(Organization.id == principal.tenant_id).with_for_update()
+    )
 
 
 async def _tenant_membership(
@@ -249,6 +262,7 @@ async def change_member_role(
     session: TenantSessionDep,
 ) -> MemberResponse:
     """Üyenin rolünü değiştirir (yalnız sahip). Son sahip düşürülemez."""
+    await _lock_team(session, principal)
     membership, user = await _tenant_membership(session, principal, user_id)
     old = membership.role
     if old == body.role:
@@ -292,6 +306,7 @@ async def remove_member(
     Hesap silinmez: denetim izi, vaka ve karar kayıtları kişiye bağlı kalır. Üyelik silinir,
     kişinin elindeki erişim/yenileme jetonları hemen geçersiz olur (``session_revocation``).
     """
+    await _lock_team(session, principal)
     membership, user = await _tenant_membership(session, principal, user_id)
     if membership.role == Role.OWNER:
         owners = await session.scalar(

@@ -8,14 +8,12 @@ düşerse merge engellenir. Ayrıca RBAC (salt-okunur denetçi yazamaz) doğrula
 from __future__ import annotations
 
 import os
-import uuid
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
-
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -74,15 +72,9 @@ def test_cross_tenant_isolation_api_and_direct_sql(
     assert [m["email"] for m in members_b.json()] == ["b@ofisb.com"]
 
     # ── RBAC: salt-okunur denetçi (auditor) yazamaz; analist de yazamaz ──────
-    secret = os.environ["AUTH_SECRET"]
+    os.environ["AUTH_SECRET"]
     for role in ("auditor", "analyst"):
-        token = create_access_token(
-            user_id=uuid.uuid4(),
-            tenant_id=uuid.UUID(tenant_a),
-            role=role,
-            secret=secret,
-            expires_in_minutes=60,
-        )
+        token = uye_token(tenant_a, role)
         forbidden = api_client.put(
             "/api/v1/settings/x", json={"value": {"a": 1}}, headers=_auth(token)
         )

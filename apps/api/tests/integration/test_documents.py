@@ -11,15 +11,14 @@ uçtan uca, gerçek worker koroutini üzerinden sınanır.
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from typing import Any
 
 import pytest
+from aegis_test_uyelik import uye_token
 from fastapi.testclient import TestClient
 
 from aegis_core.documents.storage import StoredObject
-from aegis_core.security.tokens import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -52,13 +51,7 @@ def _register_and_login(client: TestClient, *, slug: str, email: str) -> tuple[s
 
 
 def _role_token(tenant_id: str, role: str) -> str:
-    return create_access_token(
-        user_id=uuid.uuid4(),
-        tenant_id=uuid.UUID(tenant_id),
-        role=role,
-        secret=os.environ["AUTH_SECRET"],
-        expires_in_minutes=60,
-    )
+    return uye_token(tenant_id, role)
 
 
 @pytest.fixture

@@ -15,6 +15,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 from sqlalchemy.exc import DataError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -223,6 +224,16 @@ def register_exception_handlers(app: FastAPI) -> None:
             status.HTTP_409_CONFLICT,
             ErrorCode.CONFLICT,
             "Kayıt aynı anda yapılan başka bir işlemle çakıştı; yenileyip tekrar deneyin.",
+        )
+
+    @app.exception_handler(RedisError)
+    async def _handle_redis_error(_request: Request, exc: RedisError) -> JSONResponse:
+        # Oturum iptali denetlenemiyorsa istek geçirilmez; istemci nedenini açıkça görür.
+        logger.error("redis_ulasilamiyor", error=type(exc).__name__)
+        return _error_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "Oturum doğrulama servisine ulaşılamıyor; birazdan yeniden deneyin.",
         )
 
     @app.exception_handler(DataError)

@@ -89,7 +89,13 @@ def _client(endpoint: str, access_key: str, secret_key: str, region: str) -> Any
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name=region,
-        config=Config(signature_version="s3v4", retries={"max_attempts": 3, "mode": "standard"}),
+        config=Config(
+            signature_version="s3v4",
+            retries={"max_attempts": 3, "mode": "standard"},
+            # Depo yanıt vermiyorsa istek dakikalarca asılı kalmasın.
+            connect_timeout=5,
+            read_timeout=60,
+        ),
     )
 
 
@@ -126,6 +132,8 @@ def ensure_bucket(settings: Settings | None = None) -> None:
             logger.info("nesne_deposu_kova_olusturuldu", bucket=bucket)
         except (ClientError, BotoCoreError) as exc:
             raise StorageError(f"Kova oluşturulamadı: {exc}") from exc
+    except BotoCoreError as exc:
+        raise StorageError(f"Depoya ulaşılamadı: {exc}") from exc
 
 
 def put_object(

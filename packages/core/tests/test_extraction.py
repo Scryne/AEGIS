@@ -15,6 +15,7 @@ from aegis_core.documents.extraction import (
     CONF_LABELLED_BAD_CHECKSUM,
     CONF_LABELLED_CHECKSUM,
     extract_from_text,
+    redact_national_ids,
 )
 
 # Kontrol basamağı geçerli bir vergi numarası (test_identifiers ile aynı kaynaktan).
@@ -326,3 +327,55 @@ def test_kimlik_ve_adet_sutunu_oran_sanilmaz() -> None:
         p.name: p.ownership_percent for p in extract_from_text(metin, "ortaklik_yapisi").persons
     }
     assert oranlar == {"Mehmet Kaya": 60, "Zeynep Aydın": 25, "Can Tok": 15}
+
+
+# ── Denetim 2026-12-30 ───────────────────────────────────────────────────────
+
+
+def _hepsi(sonuc) -> str:
+    return " ".join(
+        [f"{a.value} {a.evidence}" for a in sonuc.attributes]
+        + [f"{p.name} {p.role_title} {p.evidence}" for p in sonuc.persons]
+    )
+
+
+def test_kimlik_no_oneri_metnine_sizmaz() -> None:
+    """Kanıt ve değer alanları şifresiz saklanır; T.C. kimlik no yalnız ``national_id``dedir."""
+    metin = (
+        f"DENEME GIDA LİMİTED ŞİRKETİ {GECERLI_TCKN}\n"
+        f"{GECERLI_VKN} hesabı AHMET YILMAZ {GECERLI_TCKN} adına\n"
+        f"Adres : Örnek Mah. No:1 {GECERLI_TCKN}\n"
+    )
+    sonuc = extract_from_text(metin, "faaliyet_belgesi")
+    assert {a.name for a in sonuc.attributes} >= {"taxNumber", "name", "address"}
+    assert GECERLI_TCKN not in _hepsi(sonuc)
+
+
+def test_aralikli_yazilan_kimlik_no_da_maskelenir() -> None:
+    assert redact_national_ids("No: 100 000 001 46.") == "No: *******0146."
+    assert redact_national_ids("Tel 0212 123 45 67") == "Tel 0212 123 45 67"
+
+
+def test_buyuk_harfli_turkce_yetki_ifadesi_taninir() -> None:
+    sonuc = extract_from_text("AHMET YILMAZ\nMÜNFERİDEN TEMSİLE YETKİLİDİR", "imza_sirkuleri")
+    assert sonuc.persons[0].role_title is not None
+
+
+def test_alt_satirdaki_kisinin_kimligi_usttekine_yazilmaz() -> None:
+    metin = f"AHMET YILMAZ\nAYŞE KAYA {GECERLI_TCKN} Şirket Müdürü\n"
+    kisiler = {p.name.upper(): p for p in extract_from_text(metin, "imza_sirkuleri").persons}
+    assert kisiler["AHMET YILMAZ"].national_id is None
+    assert kisiler["AHMET YILMAZ"].role_title is None
+    assert kisiler["AYŞE KAYA"].national_id == GECERLI_TCKN
+
+
+def test_ayni_satirdaki_iki_kisiden_kimlik_sahibine_gider() -> None:
+    metin = f"AHMET YILMAZ, AYŞE KAYA {GECERLI_TCKN}\n"
+    kisiler = {p.name.upper(): p for p in extract_from_text(metin, "imza_sirkuleri").persons}
+    assert kisiler["AHMET YILMAZ"].national_id is None
+    assert kisiler["AYŞE KAYA"].national_id == GECERLI_TCKN
+
+
+def test_olmayan_tarih_onerilmez() -> None:
+    sonuc = extract_from_text("Kuruluş Tarihi : 31.02.2015", "faaliyet_belgesi")
+    assert all(a.name != "incorporationDate" for a in sonuc.attributes)

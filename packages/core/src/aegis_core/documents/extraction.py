@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, replace
+from datetime import date
 
 from aegis_core.entities.identifiers import (
     is_valid_tckn,
@@ -27,7 +28,7 @@ from aegis_core.entities.identifiers import (
     normalize_digits,
 )
 from aegis_core.screening.normalization import SubjectType as _SubjectType
-from aegis_core.screening.normalization import normalize_name
+from aegis_core.screening.normalization import normalize_name, turkish_lower
 
 # Türkçe büyük/küçük harf sınıfları (regex'te \w yeterli ayrım yapmaz).
 _UPPER = "A-ZÇĞİÖŞÜ"
@@ -84,8 +85,9 @@ _AUTHORITY_HINTS = (
     "temsile yetkili",
     "imza yetkisi",
     "yönetim kurulu",
-    "müdür",
 )
+# "Müdürlüğü/Müdürlük" bir makamdır (sicil müdürlüğü), kişinin yetkisi değil.
+_MANAGER = re.compile(r"müdür(?!l)")
 
 # Kişi adı: 2–4 ardışık, büyük harfle başlayan sözcük. Belgelerde adlar çoğunlukla
 # TAMAMEN BÜYÜK yazılır; her iki yazımı da kabul ederiz.
@@ -248,7 +250,9 @@ def _extract_unlabelled_tax_number(text: str) -> ExtractedAttribute | None:
     index = text.find(value)
     line_start = text.rfind("\n", 0, index) + 1
     line_end = text.find("\n", index)
-    evidence = text[line_start : line_end if line_end != -1 else len(text)].strip()
+    evidence = redact_national_ids(
+        text[line_start : line_end if line_end != -1 else len(text)].strip()
+    )
     return ExtractedAttribute(
         name="taxNumber",
         value=value,
@@ -267,7 +271,10 @@ def _extract_company_title(text: str) -> ExtractedAttribute | None:
         value = value.strip(" .:-")
         if value:
             return ExtractedAttribute(
-                name="name", value=value, confidence=CONF_LABELLED, evidence=evidence
+                name="name",
+                value=redact_national_ids(value),
+                confidence=CONF_LABELLED,
+                evidence=evidence,
             )
 
     best: str | None = None
@@ -279,6 +286,7 @@ def _extract_company_title(text: str) -> ExtractedAttribute | None:
             best = stripped
     if best is None:
         return None
+    best = redact_national_ids(best)
     return ExtractedAttribute(
         name="name", value=best, confidence=CONF_UNLABELLED_CHECKSUM, evidence=best
     )
@@ -292,7 +300,10 @@ def _extract_address(text: str) -> ExtractedAttribute | None:
         return None
     value, evidence = found
     return ExtractedAttribute(
-        name="address", value=value.strip(" .:-"), confidence=CONF_LABELLED, evidence=evidence
+        name="address",
+        value=redact_national_ids(value.strip(" .:-")),
+        confidence=CONF_LABELLED,
+        evidence=evidence,
     )
 
 
@@ -306,11 +317,13 @@ def _extract_date(text: str, labels: tuple[str, ...], attribute: str) -> Extract
     if match is None:  # pragma: no cover - desen zaten eşleşti
         return None
     day, month, year = (int(part) for part in match.groups())
-    if not (1 <= month <= 12 and 1 <= day <= 31):
+    try:
+        value = date(year, month, day).isoformat()
+    except ValueError:  # 31.02 gibi olmayan tarih önerilmez
         return None
     return ExtractedAttribute(
         name=attribute,
-        value=f"{year:04d}-{month:02d}-{day:02d}",
+        value=value,
         confidence=CONF_LABELLED,
         evidence=evidence,
     )
@@ -341,9 +354,11 @@ def redact_national_ids(text: str) -> str:
 
     def _mask(match: re.Match[str]) -> str:
         value = match.group(0)
-        return "*" * (len(value) - 4) + value[-4:] if is_valid_tckn(value) else value
+        digits = re.sub(r"\D", "", value)
+        return "*" * 7 + digits[-4:] if is_valid_tckn(digits) else value
 
-    return re.sub(r"(?<!\d)\d{11}(?!\d)", _mask, text)
+    # Aralıklı yazım da yakalanır ("100 000 001 46").
+    return re.sub(r"(?<!\d)\d(?:[ .]?\d){10}(?!\d)", _mask, text)
 
 
 def _role_for_line(line: str) -> str | None:
@@ -353,10 +368,22 @@ def _role_for_line(line: str) -> str | None:
     ve kimlik numarasını unvan metnine taşıyordu — hem çirkin hem KVKK açısından yanlış.
     """
     for candidate in line.splitlines() or [line]:
-        lowered = candidate.lower()
-        if any(hint in lowered for hint in _AUTHORITY_HINTS):
+        # str.lower() "MÜNFERİDEN"i "münferi̇den" yapar ve ifade tanınmazdı.
+        lowered = turkish_lower(candidate)
+        if any(hint in lowered for hint in _AUTHORITY_HINTS) or _MANAGER.search(lowered):
             return redact_national_ids(candidate.strip(" .:-"))[:255]
     return None
+
+
+def _person_matches(line: str) -> list[re.Match[str]]:
+    """Satırdaki kişi adları.
+
+    Tüzel kişilik eki taşıyan satır şirket unvanıdır: "YILDIZ İNŞAAT SANAYİ VE" kişi adı gibi
+    görünür ama kişi değildir (öneri listesinde sahte kişi çıkıyordu).
+    """
+    if _LEGAL_FORM_HINT.search(line):
+        return []
+    return [m for m in _PERSON_NAME.finditer(line) if _looks_like_person_name(m.group(1).strip())]
 
 
 def _extract_persons(text: str) -> list[ExtractedPerson]:
@@ -369,25 +396,32 @@ def _extract_persons(text: str) -> list[ExtractedPerson]:
     persons: dict[str, ExtractedPerson] = {}
 
     for index, line in enumerate(lines):
-        # Satır sonları KORUNUR: ``_role_for_line`` yetki ifadesinin geçtiği TEK satırı
-        # seçebilsin diye (düz birleştirme, kişinin adını unvan metnine taşıyordu).
-        context = "\n".join(lines[index : index + 2])
-        role = _role_for_line(line) or _role_for_line(context)
-
-        # Tüzel kişilik eki taşıyan satır şirket unvanıdır: "YILDIZ İNŞAAT SANAYİ VE"
-        # kişi adı gibi görünür ama kişi değildir (öneri listesinde sahte kişi çıkıyordu).
-        if _LEGAL_FORM_HINT.search(line):
+        names = _person_matches(line)
+        if not names:
             continue
-        for match in _PERSON_NAME.finditer(line):
+        # Sonraki satır ancak kendi kişisi yoksa bu kişiye aittir: aksi hâlde alttaki
+        # yetkilinin yetkisi ve T.C. kimlik numarası üstteki kişiye yazılırdı.
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if _person_matches(following):
+            following = ""
+        context = "\n".join(filter(None, (line, following)))
+        role = _role_for_line(line) or _role_for_line(following)
+
+        for position, match in enumerate(names):
             candidate = match.group(1).strip()
-            if not _looks_like_person_name(candidate):
-                continue
-            # TCKN önce kişinin KENDİ satırında aranır; bağlam (sonraki satır) ancak satırda
-            # yoksa bakılır — aksi hâlde bitişik yetkilinin numarası yanlış kişiye bağlanır.
+            # Kimlik no kişinin adı ile satırdaki bir sonraki kişi arasında aranır; satırdaki
+            # son kişi için kendisine ait devam satırına da bakılır.
+            last = position == len(names) - 1
+            own = line[match.end() : len(line) if last else names[position + 1].start()]
+            sources = [own]
+            if len(names) == 1:
+                sources.append(line)
+            if last:
+                sources.append(following)
             tckn = next(
                 (
                     number
-                    for source in (line, context)
+                    for source in sources
                     for number in re.findall(r"(?<!\d)\d{11}(?!\d)", source)
                     if is_valid_tckn(number)
                 ),

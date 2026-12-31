@@ -327,6 +327,11 @@ async def _entity_for_row(
         row.status = RowStatus.NEEDS_REVIEW.value
         return None
     if result.outcome is ResolutionOutcome.MATCHED and result.matched is not None:
+        if not result.by_identifier and result.matched.schema_type == EntitySchema.PERSON.value:
+            row.warnings = [
+                *row.warnings,
+                "Kütükteki kişiyle yalnız ada göre eşleşti; aynı kişi olduğunu denetleyin.",
+            ]
         row.resolution = "matched"
         row.entity_id = result.matched.id
         return result.matched
@@ -351,6 +356,32 @@ async def _entity_for_row(
     row.resolution = "new"
     row.entity_id = entity.id
     return entity
+
+
+async def stalled_batches(session: AsyncSession, *, older_than: datetime) -> list[uuid.UUID]:
+    """Bekleyen satırı olduğu hâlde uzun süredir ilerlemeyen toplu işler (yeniden kuyruklanır)."""
+    last_progress = (
+        select(func.max(ScreeningBatchRow.processed_at))
+        .where(ScreeningBatchRow.batch_id == ScreeningBatch.id)
+        .scalar_subquery()
+    )
+    pending = (
+        select(ScreeningBatchRow.id)
+        .where(
+            ScreeningBatchRow.batch_id == ScreeningBatch.id,
+            ScreeningBatchRow.status == RowStatus.PENDING.value,
+        )
+        .exists()
+    )
+    return list(
+        await session.scalars(
+            select(ScreeningBatch.id).where(
+                ScreeningBatch.status.in_([BatchStatus.QUEUED.value, BatchStatus.RUNNING.value]),
+                pending,
+                func.greatest(ScreeningBatch.updated_at, last_progress) < older_than,
+            )
+        )
+    )
 
 
 async def process_rows(

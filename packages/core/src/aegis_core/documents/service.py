@@ -22,7 +22,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aegis_core.documents.extraction import ExtractionResult
+from aegis_core.documents.extraction import ExtractionResult, redact_national_ids
 from aegis_core.entities import service as entity_service
 from aegis_core.entities.resolution import (
     ResolutionCandidate,
@@ -37,10 +37,12 @@ from aegis_core.models import (
     DocumentType,
     Entity,
     EntitySchema,
+    EntityStatus,
     ExtractionProposal,
     ExtractionStatus,
     ProposalKind,
     ProposalStatus,
+    Relationship,
     RelationshipType,
     SourceType,
 )
@@ -214,6 +216,23 @@ async def list_documents(
     return list(result)
 
 
+def _evidence(text: str | None) -> str | None:
+    """Kanıt metni şifresiz saklanır; hangi çıkarıcıdan gelirse gelsin TCKN'si maskelenir."""
+    return redact_national_ids(text)[:2000] if text else None
+
+
+async def find_duplicate(
+    session: AsyncSession, *, entity_id: uuid.UUID | None, sha256: str
+) -> Document | None:
+    """Aynı dosya bu varlığa daha önce yüklenmiş mi."""
+    if entity_id is None:
+        return None
+    found: Document | None = await session.scalar(
+        select(Document).where(Document.entity_id == entity_id, Document.sha256 == sha256)
+    )
+    return found
+
+
 async def store_extraction_result(
     session: AsyncSession,
     document: Document,
@@ -248,7 +267,7 @@ async def store_extraction_result(
                 kind=ProposalKind.ATTRIBUTE.value,
                 payload={"name": attribute.name, "value": attribute.value},
                 confidence=attribute.confidence,
-                evidence_text=attribute.evidence[:2000] if attribute.evidence else None,
+                evidence_text=_evidence(attribute.evidence),
                 page_number=attribute.page,
                 status=ProposalStatus.PENDING.value,
             )
@@ -276,7 +295,7 @@ async def store_extraction_result(
                     **(seal_national_id(person.national_id) if person.national_id else {}),
                 },
                 confidence=person.confidence,
-                evidence_text=person.evidence[:2000] if person.evidence else None,
+                evidence_text=_evidence(person.evidence),
                 page_number=person.page,
                 status=ProposalStatus.PENDING.value,
             )
@@ -285,6 +304,7 @@ async def store_extraction_result(
     session.add_all(proposals)
     document.extraction_status = ExtractionStatus.COMPLETED.value
     document.extraction_error = None
+    document.extraction_warnings = [redact_national_ids(w) for w in result.warnings]
     document.extracted_at = datetime.now(UTC)
     document.extraction_engine = engine
     document.page_count = page_count
@@ -309,6 +329,25 @@ async def mark_extraction_failed(
     document.extracted_at = datetime.now(UTC)
     await session.flush()
     return document
+
+
+async def fail_stuck_extractions(session: AsyncSession, *, older_than: datetime) -> int:
+    """İşçisi kaybolmuş çıkarımları kapatır; belge "yeniden dene" ile tekrar kuyruğa girebilir."""
+    stuck = list(
+        await session.scalars(
+            select(Document)
+            .where(
+                Document.extraction_status == ExtractionStatus.PENDING.value,
+                Document.updated_at < older_than,
+            )
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for document in stuck:
+        await mark_extraction_failed(
+            session, document, error="Çıkarım kuyrukta kaldı ve koşmadı; yeniden deneyin."
+        )
+    return len(stuck)
 
 
 RETRYABLE_EXTRACTION_STATUSES = frozenset(
@@ -379,11 +418,23 @@ async def list_proposals(
 
 
 async def get_proposal(session: AsyncSession, proposal_id: uuid.UUID) -> ExtractionProposal | None:
-    """Tek bir öneriyi döndürür."""
+    """Karar verilecek öneriyi kilitleyerek döndürür: eşzamanlı iki karar sıraya girer."""
     proposal: ExtractionProposal | None = await session.scalar(
-        select(ExtractionProposal).where(ExtractionProposal.id == proposal_id)
+        select(ExtractionProposal).where(ExtractionProposal.id == proposal_id).with_for_update()
     )
     return proposal
+
+
+async def _is_linked(session: AsyncSession, person_id: uuid.UUID, target_id: uuid.UUID) -> bool:
+    found = await session.scalar(
+        select(Relationship.id)
+        .where(
+            Relationship.source_entity_id == person_id,
+            Relationship.target_entity_id == target_id,
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 async def _resolve_person(
@@ -393,6 +444,8 @@ async def _resolve_person(
     name: str,
     national_id: str | None,
     link_entity_id: uuid.UUID | None,
+    create_new: bool,
+    target_entity_id: uuid.UUID,
     source_ref: str | None,
     actor_user_id: uuid.UUID | None,
     actor_role: str | None,
@@ -400,13 +453,23 @@ async def _resolve_person(
     schema_type: EntitySchema = EntitySchema.PERSON,
 ) -> Entity:
     """Öneri edilen kişiyi kütükte bulur ya da oluşturur (belirsizlikte kullanıcıya sorar)."""
+    fingerprint = blind_index(national_id, domain=NATIONAL_ID_DOMAIN) if national_id else None
     if link_entity_id is not None:
         linked = await entity_service.get_entity(session, link_entity_id)
-        if linked is None:
-            raise DocumentInputError("Bağlanacak varlık bulunamadı.")
+        if linked is None or linked.status != EntityStatus.ACTIVE.value:
+            raise DocumentInputError("Bağlanacak varlık bulunamadı ya da birleştirilmiş.")
+        if linked.schema_type != schema_type.value:
+            raise DocumentInputError("Seçilen kaydın türü öneriyle uyuşmuyor (kişi/şirket).")
+        if (
+            fingerprint
+            and linked.national_id_fingerprint
+            and linked.national_id_fingerprint != fingerprint
+        ):
+            raise DocumentInputError(
+                "Belgedeki T.C. kimlik no seçilen kişininkinden farklı; bu iki kişi aynı değil."
+            )
         return linked
 
-    fingerprint = blind_index(national_id, domain=NATIONAL_ID_DOMAIN) if national_id else None
     resolution = await resolve_entity(
         session,
         ResolutionQuery(
@@ -416,8 +479,17 @@ async def _resolve_person(
         ),
     )
     if resolution.outcome is ResolutionOutcome.MATCHED and resolution.matched is not None:
-        return resolution.matched
-    if resolution.outcome is ResolutionOutcome.AMBIGUOUS:
+        # Yalnız adı tutan kişi aynı kişi olmayabilir (ER kendiliğinden birleştirmez): zaten bu
+        # dosyaya bağlıysa kabul edilir, değilse kullanıcı seçer.
+        if (
+            resolution.by_identifier
+            or schema_type is not EntitySchema.PERSON
+            or await _is_linked(session, resolution.matched.id, target_entity_id)
+        ):
+            return resolution.matched
+        if not create_new:
+            raise AmbiguousProposalError(resolution.candidates)
+    if resolution.outcome is ResolutionOutcome.AMBIGUOUS and not create_new:
         raise AmbiguousProposalError(resolution.candidates)
 
     entity, _warnings = await entity_service.create_entity(
@@ -442,6 +514,7 @@ async def accept_proposal(
     actor_user_id: uuid.UUID,
     actor_role: str | None = None,
     link_entity_id: uuid.UUID | None = None,
+    create_new: bool = False,
     note: str | None = None,
     retention_years: int = 5,
 ) -> ExtractionProposal:
@@ -451,6 +524,8 @@ async def accept_proposal(
     çelişiyorsa **tutarsızlık** üretir. Beyanın üstüne yazılmaz (``promote_to_current``
     yalnız beyan yoksa anlamlı olurdu; burada bilinçli olarak yazılmaz) — müşterinin
     ne dediği ile belgenin ne gösterdiği ayrı ayrı durmalıdır.
+
+    ``create_new``: kullanıcı benzer adlı kayıtları gördü ve "hiçbiri değil, yeni kişi" dedi.
     """
     if proposal.status != ProposalStatus.PENDING.value:
         raise DocumentInputError("Bu öneri zaten karara bağlanmış.")
@@ -499,6 +574,8 @@ async def accept_proposal(
             name=person_name,
             national_id=national_id,
             link_entity_id=link_entity_id,
+            create_new=create_new,
+            target_entity_id=entity.id,
             source_ref=source_ref,
             actor_user_id=actor_user_id,
             actor_role=actor_role,

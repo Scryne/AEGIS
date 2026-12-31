@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
 
 from aegis_api.dependencies import (
     Principal,
@@ -27,7 +28,14 @@ from aegis_api.dependencies import (
     TenantSessionDep,
     require_role,
 )
-from aegis_api.errors import ConflictError, NotFoundError, ValidationFailedError
+from aegis_api.errors import (
+    ConflictError,
+    NotFoundError,
+    PayloadTooLargeError,
+    ServiceUnavailableError,
+    ValidationFailedError,
+)
+from aegis_api.files import stored_file_response
 from aegis_api.queue import enqueue_after_commit
 from aegis_core.config import Settings
 from aegis_core.documents import service as document_service
@@ -45,9 +53,12 @@ from aegis_core.documents.storage import (
     sha256_hex,
 )
 from aegis_core.entities import service as entity_service
-from aegis_core.models import Document, DocumentType, ExtractionProposal, Role
+from aegis_core.entities.service import EntityConflictError, EntityInputError
+from aegis_core.logging import get_logger
+from aegis_core.models import Document, DocumentType, EntityStatus, ExtractionProposal, Role
 from aegis_core.queueing import TASK_DOCUMENT_EXTRACT
 
+logger = get_logger("aegis.api.documents")
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 RequireDocumentWrite = Annotated[
@@ -75,6 +86,8 @@ class DocumentResponse(BaseModel):
     source_ref: str | None
     extraction_status: str
     extraction_error: str | None
+    extraction_warnings: list[str]
+    """Çıkarım bitti ama eksik olabilir; arayüz önerilerle birlikte gösterir."""
     extraction_engine: str | None
     page_count: int | None
     extracted_at: datetime | None
@@ -113,6 +126,9 @@ class ProposalDecisionRequest(BaseModel):
     link_entity_id: uuid.UUID | None = None
     """Kişi önerisi belirsizse: hangi mevcut kayda bağlanacağı (kullanıcı seçimi)."""
 
+    create_new: bool = False
+    """Kullanıcı benzer kayıtları gördü ve hiçbiri olmadığını söyledi: yeni kayıt açılır."""
+
 
 # ── Dönüştürücüler ───────────────────────────────────────────────────────────
 
@@ -129,6 +145,7 @@ def _document_response(document: Document) -> DocumentResponse:
         source_ref=document.source_ref,
         extraction_status=document.extraction_status,
         extraction_error=document.extraction_error,
+        extraction_warnings=list(document.extraction_warnings or []),
         extraction_engine=document.extraction_engine,
         page_count=document.page_count,
         extracted_at=document.extracted_at,
@@ -197,9 +214,9 @@ async def upload_document(
     file: Annotated[UploadFile, File()],
     entity_id: Annotated[uuid.UUID | None, Form()] = None,
     doc_type: Annotated[DocTypeLiteral, Form()] = "other",
-    gazette_issue_number: Annotated[str | None, Form()] = None,
+    gazette_issue_number: Annotated[str | None, Form(max_length=64)] = None,
     gazette_issue_date: Annotated[date | None, Form()] = None,
-    gazette_url: Annotated[str | None, Form()] = None,
+    gazette_url: Annotated[str | None, Form(max_length=800, pattern=r"^(https?://\S+)?$")] = None,
 ) -> DocumentResponse:
     """Belge yükler; çıkarılabilir türse çıkarımı kuyruğa alır.
 
@@ -208,9 +225,12 @@ async def upload_document(
     """
     if entity_id is not None:
         entity = await entity_service.get_entity(session, entity_id)
-        if entity is None:
+        if entity is None or entity.status != EntityStatus.ACTIVE.value:
             raise NotFoundError("Varlık bulunamadı.")
 
+    # Boyut, dosya belleğe alınmadan denetlenir.
+    if (file.size or 0) > settings.max_document_size_mb * 1024 * 1024:
+        raise PayloadTooLargeError(f"Dosya {settings.max_document_size_mb} MB sınırını aşıyor.")
     data = await file.read()
     upload = UploadedFile(
         filename=file.filename or "belge",
@@ -231,6 +251,14 @@ async def upload_document(
             url=gazette_url,
         )
 
+    digest = sha256_hex(upload.data)
+    existing = await document_service.find_duplicate(session, entity_id=entity_id, sha256=digest)
+    if existing is not None:
+        raise ConflictError(
+            f"Bu dosya bu varlığa zaten yüklenmiş: {existing.filename}",
+            details=[{"document_id": str(existing.id)}],
+        )
+
     document_id = uuid.uuid4()
     key = build_storage_key(principal.tenant_id, document_id, upload.filename)
     try:
@@ -240,7 +268,10 @@ async def upload_document(
             put_object, key, upload.data, upload.content_type, settings
         )
     except StorageError as exc:
-        raise ValidationFailedError(f"Belge saklanamadı: {exc}") from exc
+        logger.error("belge_saklanamadi", error=str(exc))
+        raise ServiceUnavailableError(
+            "Belge deposuna ulaşılamıyor; belge kaydedilmedi. Birazdan yeniden deneyin."
+        ) from exc
 
     try:
         document = await document_service.create_document(
@@ -251,7 +282,7 @@ async def upload_document(
             filename=upload.filename,
             content_type=upload.content_type,
             size_bytes=stored.size_bytes,
-            sha256=sha256_hex(upload.data),
+            sha256=digest,
             storage_key=stored.key,
             source_ref=source_ref,
             actor_user_id=principal.user_id,
@@ -338,8 +369,29 @@ async def download_document(
             presigned_url, document.storage_key, expires_in=ttl, settings=settings
         )
     except StorageError as exc:
-        raise ValidationFailedError(f"İndirme bağlantısı üretilemedi: {exc}") from exc
+        logger.error("indirme_baglantisi_uretilemedi", error=str(exc))
+        raise ServiceUnavailableError("Belge deposuna ulaşılamıyor; yeniden deneyin.") from exc
     return DocumentDownloadResponse(url=url, expires_in_seconds=ttl)
+
+
+@router.get("/{document_id}/content", response_class=Response)
+async def document_content(
+    document_id: uuid.UUID,
+    _principal: PrincipalDep,
+    session: TenantSessionDep,
+    settings: SettingsDep,
+) -> Response:
+    """Belgenin kendisini indirir (depo dışarıya kapalı kurulumda da çalışır)."""
+    document = await document_service.get_document(session, document_id)
+    if document is None:
+        raise NotFoundError("Belge bulunamadı.")
+    return await stored_file_response(
+        document.storage_key,
+        sha256=document.sha256,
+        filename=document.filename,
+        content_type=document.content_type,
+        settings=settings,
+    )
 
 
 @router.get("/{document_id}/proposals", response_model=list[ProposalResponse])
@@ -386,6 +438,7 @@ async def decide_proposal(
                 actor_user_id=principal.user_id,
                 actor_role=principal.role.value,
                 link_entity_id=body.link_entity_id,
+                create_new=body.create_new,
                 note=body.note,
                 retention_years=settings.document_retention_years,
             )
@@ -410,6 +463,8 @@ async def decide_proposal(
                 for candidate in exc.candidates
             ],
         ) from exc
-    except DocumentInputError as exc:
+    except EntityConflictError as exc:
+        raise ConflictError(str(exc)) from exc
+    except (DocumentInputError, EntityInputError) as exc:
         raise ValidationFailedError(str(exc)) from exc
     return _proposal_response(updated)

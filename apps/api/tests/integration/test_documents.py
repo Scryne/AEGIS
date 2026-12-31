@@ -77,6 +77,7 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     # Kuyruğa gerçek mesaj bırakılmaz; çıkarım testte elle tetiklenir.
     monkeypatch.setattr("aegis_api.queue.dispatch", lambda *a, **k: "task-id")
     monkeypatch.setattr("aegis_worker.tasks.documents.get_object", _get)
+    monkeypatch.setattr("aegis_api.files.get_object", _get)
     return store
 
 
@@ -582,3 +583,131 @@ def test_ortak_onerisi_onayla_kutuge_ve_ubo_grafigine_girer(
         f"/api/v1/entities/{company['id']}/relationships", headers=_auth(token)
     ).json()
     assert sorted(b["ownership_percent"] for b in baglar) == [40, 60]
+
+
+# ── Denetim 2026-12-30 ───────────────────────────────────────────────────────
+
+
+def _post_file(
+    client: TestClient, token: str, content: bytes, **data: str
+) -> Any:  # yanıt: durum kodu testte denetlenir
+    return client.post(
+        "/api/v1/documents",
+        files={"file": ("belge.txt", content, "text/plain")},
+        data={"doc_type": "imza_sirkuleri", **data},
+        headers=_auth(token),
+    )
+
+
+def _proposal(client: TestClient, token: str, tenant: str, document_id: str, kind: str) -> str:
+    _run_extraction(tenant, document_id)
+    rows = client.get(f"/api/v1/documents/{document_id}/proposals", headers=_auth(token)).json()
+    return str(next(r["id"] for r in rows if r["kind"] == kind))
+
+
+def test_belge_icerigi_api_uzerinden_iner_ve_ozeti_denetlenir(
+    api_client: TestClient, fake_storage: dict[str, bytes]
+) -> None:
+    """Üretimde depo yalnız iç ağdadır; imzalı bağlantı tarayıcıdan açılamaz."""
+    tenant, token = _register_and_login(api_client, slug="icr", email="i@icr.com")
+    document = _upload(api_client, token, filename="imza çizelgesi.txt")
+    path = f"/api/v1/documents/{document['id']}/content"
+
+    denetci = api_client.get(path, headers=_auth(_role_token(tenant, "auditor")))
+    assert denetci.status_code == 200
+    assert denetci.content.decode() == IMZA_SIRKULERI_METNI
+    assert "attachment" in denetci.headers["content-disposition"]
+    assert denetci.headers["cache-control"] == "no-store"
+
+    _other, foreign = _register_and_login(api_client, slug="icr2", email="i@icr2.com")
+    assert api_client.get(path, headers=_auth(foreign)).status_code == 404
+
+    fake_storage[next(iter(fake_storage))] = b"degistirilmis"
+    assert api_client.get(path, headers=_auth(token)).status_code == 409
+
+
+def test_ayni_dosya_ikinci_kez_yuklenmez(
+    api_client: TestClient, fake_storage: dict[str, bytes]
+) -> None:
+    _tenant, token = _register_and_login(api_client, slug="iki", email="i@iki.com")
+    entity = _create_company(api_client, token)["id"]
+    first = _upload(api_client, token, entity_id=entity)
+    again = _post_file(api_client, token, IMZA_SIRKULERI_METNI.encode(), entity_id=entity)
+    assert again.status_code == 409
+    assert again.json()["error"]["details"] == [{"document_id": first["id"]}]
+    assert len(fake_storage) == 1
+
+
+def test_sinir_asimi_ve_gecersiz_gazete_adresi(
+    api_client: TestClient, fake_storage: dict[str, bytes]
+) -> None:
+    from aegis_core.config import get_settings
+
+    _tenant, token = _register_and_login(api_client, slug="byk", email="b@byk.com")
+    big = b"a" * (get_settings().max_document_size_mb * 1024 * 1024 + 1)
+    assert _post_file(api_client, token, big).status_code == 413
+    unsafe = _post_file(api_client, token, b"ilan", gazette_url="javascript:alert(1)")
+    assert unsafe.status_code == 422
+    assert fake_storage == {}
+
+
+def test_depo_yokken_503_ve_kayit_yok(
+    api_client: TestClient, fake_storage: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aegis_core.documents.storage import StorageError
+
+    def _down(settings: Any = None) -> None:
+        raise StorageError("http://minio:9000 ulaşılamadı")
+
+    _tenant, token = _register_and_login(api_client, slug="dpo", email="d@dpo.com")
+    monkeypatch.setattr("aegis_api.routers.v1.documents.ensure_bucket", _down)
+    response = _post_file(api_client, token, b"ilan")
+    assert response.status_code == 503
+    assert "minio" not in response.text  # iç adres kullanıcıya gösterilmez
+    assert api_client.get("/api/v1/documents", headers=_auth(token)).json() == []
+
+
+def test_yalniz_adi_tutan_kisi_kendiliginden_baglanmaz(
+    api_client: TestClient, fake_storage: dict[str, bytes]
+) -> None:
+    """Aynı adlı başka biri olabilir: kullanıcı mevcut kaydı seçer ya da yeni kişi açar."""
+    tenant, token = _register_and_login(api_client, slug="adas", email="a@adas.com")
+    entity = _create_company(api_client, token)["id"]
+    namesake = api_client.post(
+        "/api/v1/entities",
+        json={"name": "Ahmet Yılmaz", "schema_type": "Person"},
+        headers=_auth(token),
+    ).json()["entity"]["id"]
+    document = _upload(
+        api_client, token, entity_id=entity, content="AHMET YILMAZ\nMünferiden yetkilidir.\n"
+    )
+    proposal = _proposal(api_client, token, tenant, document["id"], "relationship")
+    path = f"/api/v1/documents/{document['id']}/proposals/{proposal}/decision"
+
+    asked = api_client.post(path, json={"decision": "accepted"}, headers=_auth(token))
+    assert asked.status_code == 409, asked.text
+    assert namesake in asked.text
+
+    wrong_type = api_client.post(
+        path, json={"decision": "accepted", "link_entity_id": entity}, headers=_auth(token)
+    )
+    assert wrong_type.status_code == 400, wrong_type.text
+
+    accepted = api_client.post(
+        path, json={"decision": "accepted", "create_new": True}, headers=_auth(token)
+    )
+    assert accepted.status_code == 200, accepted.text
+    people = api_client.get("/api/v1/entities?schema_type=Person", headers=_auth(token)).json()
+    items = people["items"] if isinstance(people, dict) else people
+    assert len(items) == 2
+
+
+def test_cikarim_uyarisi_belgeyle_doner(
+    api_client: TestClient, fake_storage: dict[str, bytes]
+) -> None:
+    tenant, token = _register_and_login(api_client, slug="uyr", email="u@uyr.com")
+    document = _upload(api_client, token, content="okunabilir alan yok")
+    _run_extraction(tenant, document["id"])
+    detail = api_client.get(f"/api/v1/documents/{document['id']}", headers=_auth(token)).json()
+    assert detail["extraction_status"] == "completed"
+    assert detail["extraction_warnings"]

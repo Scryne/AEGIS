@@ -116,6 +116,11 @@ class Document(UUIDPKMixin, TenantMixin, TimestampMixin, RetentionMixin, Base):
         String(16), nullable=False, server_default=text("'pending'"), index=True
     )
     extraction_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    extraction_warnings: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list
+    )
+    """Çıkarım bitti ama eksik/şüpheli olabilir ("pay toplamı 100 değil" gibi)."""
+
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extraction_engine: Mapped[str | None] = mapped_column(String(64), nullable=True)

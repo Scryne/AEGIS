@@ -79,6 +79,8 @@ class ResolutionResult:
     outcome: ResolutionOutcome
     matched: Entity | None = None
     candidates: list[ResolutionCandidate] = field(default_factory=list)
+    by_identifier: bool = False
+    """Eşleşme kimlik numarasıyla mı kuruldu (yalnız ad benzerliği kişi için kanıt değildir)."""
 
     @property
     def needs_review(self) -> bool:
@@ -225,6 +227,7 @@ async def resolve_entity(session: AsyncSession, query: ResolutionQuery) -> Resol
                     reason=f"{label} eşleşti",
                 )
             ],
+            by_identifier=True,
         )
 
     similar = await find_similar(session, query.name, query.schema_type)

@@ -12,8 +12,8 @@
 Salt-okunur denetçi (``auditor``) rapor **okuyabilir** ama üretemez: üretim, kütüğe satır
 yazan ve denetim olayı doğuran bir eylemdir.
 
-İndirme, belgelerdeki gibi **kısa ömürlü imzalı URL** ile yapılır; dosya API üzerinden
-akıtılmaz.
+İndirme iki yolla olur: ``/content`` dosyayı oturumla korunan uçtan verir (arayüz bunu kullanır),
+``/download`` kısa ömürlü imzalı URL üretir (depoya erişebilen istemciler için).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
 
 from aegis_api.dependencies import (
     Principal,
@@ -36,15 +37,18 @@ from aegis_api.dependencies import (
     TenantSessionDep,
     require_role,
 )
-from aegis_api.errors import NotFoundError, ValidationFailedError
+from aegis_api.errors import NotFoundError, ServiceUnavailableError, ValidationFailedError
+from aegis_api.files import stored_file_response
 from aegis_core.documents.storage import StorageError, presigned_url
 from aegis_core.entities import service as entity_service
+from aegis_core.logging import get_logger
 from aegis_core.models import Organization, Report, ReportFormat, Role, User
 from aegis_core.reports import service as report_service
 from aegis_core.reports.dossier import build_dossier
 from aegis_core.reports.render import ReportRenderError
 from aegis_core.reports.risk import RISK_LEVEL_LABELS, RiskAssessment, RiskLevel
 
+logger = get_logger("aegis.api.reports")
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 RequireReportWrite = Annotated[
@@ -234,7 +238,10 @@ async def export_dossier(
     except StorageError as exc:
         # Depoya yazılamadıysa hiçbir satır yazılmaz: kaydı olup dosyası olmayan
         # rapor üretmeyiz (bkz. reports.service modül başlığı).
-        raise ValidationFailedError(f"Rapor saklanamadı: {exc}") from exc
+        logger.error("rapor_saklanamadi", error=str(exc))
+        raise ServiceUnavailableError(
+            "Belge deposuna ulaşılamıyor; rapor oluşturulmadı. Birazdan yeniden deneyin."
+        ) from exc
     return _report_response(report)
 
 
@@ -264,6 +271,26 @@ async def get_report(
     return _report_response(report)
 
 
+@router.get("/{report_id}/content", response_class=Response)
+async def report_content(
+    report_id: uuid.UUID,
+    _principal: PrincipalDep,
+    session: TenantSessionDep,
+    settings: SettingsDep,
+) -> Response:
+    """Raporun kendisini indirir; içerik kayıttaki sha256 ile doğrulanır."""
+    report = await report_service.get_report(session, report_id)
+    if report is None:
+        raise NotFoundError("Rapor bulunamadı.")
+    return await stored_file_response(
+        report.storage_key,
+        sha256=report.sha256,
+        filename=report.storage_key.rsplit("/", 1)[-1],
+        content_type=report.content_type,
+        settings=settings,
+    )
+
+
 @router.get("/{report_id}/download", response_model=ReportDownloadResponse)
 async def download_report(
     report_id: uuid.UUID,
@@ -284,5 +311,6 @@ async def download_report(
             presigned_url, report.storage_key, expires_in=ttl, settings=settings
         )
     except StorageError as exc:
-        raise ValidationFailedError(f"İndirme bağlantısı üretilemedi: {exc}") from exc
+        logger.error("indirme_baglantisi_uretilemedi", error=str(exc))
+        raise ServiceUnavailableError("Belge deposuna ulaşılamıyor; yeniden deneyin.") from exc
     return ReportDownloadResponse(url=url, expires_in_seconds=ttl, sha256=report.sha256)

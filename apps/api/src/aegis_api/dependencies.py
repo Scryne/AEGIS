@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegis_api.errors import ForbiddenError, RateLimitedError, UnauthorizedError
+from aegis_api.queue import flush_after_commit
 from aegis_core.adverse_media.source import NewsProvider
 from aegis_core.config import Settings, get_settings
 from aegis_core.db.tenant import set_tenant_context
@@ -119,9 +120,12 @@ async def get_tenant_session(
     principal: Annotated[Principal, Depends(get_principal)],
 ) -> AsyncIterator[AsyncSession]:
     """RLS kiracı bağlamı ayarlanmış oturum (kiracı-özel veriler için)."""
-    async with _session_factory(request)() as session, session.begin():
-        await set_tenant_context(session, principal.tenant_id)
-        yield session
+    factory = _session_factory(request)
+    async with factory() as session:
+        async with session.begin():
+            await set_tenant_context(session, principal.tenant_id)
+            yield session
+        await flush_after_commit(session, factory, principal.tenant_id)
 
 
 def require_role(*roles: Role) -> Callable[..., Coroutine[Any, Any, Principal]]:
@@ -164,6 +168,7 @@ def get_news_provider(request: Request) -> NewsProvider:
 # Varsayılan "request" kapsamında commit yanıttan sonra koşuyordu: istemci 201'i alıp hemen
 # sonraki isteği atınca yazıyı göremiyordu (demo betiğinde 404) ve commit düşerse istemci
 # yine de başarı görürdü — denetim olayıyla atomik iş için kabul edilemez.
+SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(_session_factory)]
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 TenantSessionDep = Annotated[AsyncSession, Depends(get_tenant_session, scope="function")]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]

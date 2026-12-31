@@ -21,6 +21,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegis_api.dependencies import (
     Principal,
@@ -38,9 +39,11 @@ from aegis_api.errors import (
     QuotaExceededAppError,
     ValidationFailedError,
 )
-from aegis_api.queue import dispatch
+from aegis_api.queue import enqueue_after_commit
 from aegis_core.batch import csv_import
 from aegis_core.batch import service as batch_service
+from aegis_core.config import Settings
+from aegis_core.entities.service import EntityInputError
 from aegis_core.logging import get_logger
 from aegis_core.models import Role, ScreeningBatch, ScreeningBatchRow
 from aegis_core.queueing import TASK_BATCH_PROCESS
@@ -202,6 +205,18 @@ def _mapping(raw: str | None) -> dict[str, str | None] | None:
     return {str(k): (str(v) if v else None) for k, v in value.items()}
 
 
+def _enqueue(
+    session: AsyncSession, principal: Principal, settings: Settings, batch_id: uuid.UUID
+) -> str:
+    """Kuyruğa ulaşılamazsa iş kaybolmaz: ``queued`` kalır, "şimdi işle" ile yürür."""
+    return enqueue_after_commit(
+        session,
+        TASK_BATCH_PROCESS,
+        kwargs={"tenant_id": str(principal.tenant_id), "batch_id": str(batch_id)},
+        redis_url=settings.redis_url,
+    )
+
+
 @router.post("/preview")
 async def preview(
     _principal: RequireBatchWrite,
@@ -277,14 +292,7 @@ async def start_batch(
         await batch_service.start_batch(session, batch, actor=_actor(principal))
     except batch_service.BatchError as exc:
         raise _raise(exc) from exc
-    try:
-        batch.task_id = dispatch(
-            TASK_BATCH_PROCESS,
-            kwargs={"tenant_id": str(principal.tenant_id), "batch_id": str(batch.id)},
-            redis_url=settings.redis_url,
-        )
-    except Exception:  # kuyruk yoksa iş kaybolmaz: queued kalır
-        logger.exception("toplu_is_kuyruga_alinamadi", batch_id=str(batch.id))
+    batch.task_id = _enqueue(session, principal, settings, batch.id)
     await session.flush()
     return await _response(session, batch)
 
@@ -321,14 +329,7 @@ async def retry_failed(
     except batch_service.BatchError as exc:
         raise _raise(exc) from exc
     if count:
-        try:
-            dispatch(
-                TASK_BATCH_PROCESS,
-                kwargs={"tenant_id": str(principal.tenant_id), "batch_id": str(batch.id)},
-                redis_url=settings.redis_url,
-            )
-        except Exception:
-            logger.exception("toplu_is_kuyruga_alinamadi", batch_id=str(batch.id))
+        _enqueue(session, principal, settings, batch.id)
     return await _response(session, batch)
 
 
@@ -394,6 +395,9 @@ async def resolve_row(
         )
     except batch_service.BatchError as exc:
         raise _raise(exc) from exc
+    except EntityInputError as exc:
+        raise ConflictError(str(exc)) from exc
+    _enqueue(session, principal, settings, batch.id)
     return _row(row)
 
 

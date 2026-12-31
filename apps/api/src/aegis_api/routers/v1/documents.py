@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from aegis_api.dependencies import (
@@ -27,7 +28,8 @@ from aegis_api.dependencies import (
     require_role,
 )
 from aegis_api.errors import ConflictError, NotFoundError, ValidationFailedError
-from aegis_api.queue import dispatch
+from aegis_api.queue import enqueue_after_commit
+from aegis_core.config import Settings
 from aegis_core.documents import service as document_service
 from aegis_core.documents.service import (
     AmbiguousProposalError,
@@ -162,6 +164,31 @@ def _proposal_response(proposal: ExtractionProposal) -> ProposalResponse:
 # ── Uçlar ────────────────────────────────────────────────────────────────────
 
 
+def _enqueue_extraction(
+    session: AsyncSession, principal: Principal, settings: Settings, document_id: uuid.UUID
+) -> None:
+    """Çıkarımı commit'ten sonra kuyruğa alır; alınamazsa belge "başarısız" olur, beklemez."""
+
+    async def mark_failed(fresh: AsyncSession) -> None:
+        row = await document_service.get_document(fresh, document_id)
+        if row is not None and row.extraction_status == "pending":
+            await document_service.mark_extraction_failed(
+                fresh, row, error="Çıkarım kuyruğa alınamadı; yeniden deneyin."
+            )
+
+    enqueue_after_commit(
+        session,
+        TASK_DOCUMENT_EXTRACT,
+        kwargs={
+            "tenant_id": str(principal.tenant_id),
+            "document_id": str(document_id),
+            "actor_role": principal.role.value,
+        },
+        redis_url=settings.redis_url,
+        on_failure=mark_failed,
+    )
+
+
 @router.post("", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     principal: RequireDocumentWrite,
@@ -235,15 +262,7 @@ async def upload_document(
         raise ValidationFailedError(str(exc)) from exc
 
     if document.extraction_status == "pending":
-        dispatch(
-            TASK_DOCUMENT_EXTRACT,
-            kwargs={
-                "tenant_id": str(principal.tenant_id),
-                "document_id": str(document.id),
-                "actor_role": principal.role.value,
-            },
-            redis_url=settings.redis_url,
-        )
+        _enqueue_extraction(session, principal, settings, document.id)
     return _document_response(document)
 
 
@@ -276,15 +295,7 @@ async def retry_extraction(
         )
     except DocumentInputError as exc:
         raise ConflictError(str(exc)) from exc
-    dispatch(
-        TASK_DOCUMENT_EXTRACT,
-        kwargs={
-            "tenant_id": str(principal.tenant_id),
-            "document_id": str(document.id),
-            "actor_role": principal.role.value,
-        },
-        redis_url=settings.redis_url,
-    )
+    _enqueue_extraction(session, principal, settings, document.id)
     return _document_response(document)
 
 

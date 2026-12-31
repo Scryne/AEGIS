@@ -37,11 +37,18 @@ from aegis_api.dependencies import (
     YenteClientDep,
     require_role,
 )
-from aegis_api.errors import NotFoundError, QuotaExceededAppError, ValidationFailedError
-from aegis_api.queue import dispatch
+from aegis_api.errors import (
+    ConflictError,
+    NotFoundError,
+    QuotaExceededAppError,
+    ValidationFailedError,
+)
+from aegis_api.queue import enqueue_after_commit
 from aegis_core.billing import service as billing_service
+from aegis_core.config import Settings
 from aegis_core.entities import service as entity_service
 from aegis_core.models import (
+    EntityStatus,
     MatchCandidate,
     Role,
     SanctionsDataset,
@@ -51,6 +58,7 @@ from aegis_core.models import (
 )
 from aegis_core.queueing import TASK_SCREENING_RUN
 from aegis_core.screening import service as screening_service
+from aegis_core.screening.decisions import identity_of
 from aegis_core.screening.entity_run import load_thresholds, subjects_for_entity
 from aegis_core.screening.normalization import SubjectType
 from aegis_core.screening.service import ScreeningInputError, ScreeningSubject
@@ -103,9 +111,11 @@ class ScreeningCreateRequest(BaseModel):
     """Tarama koşusu isteği: birincil özne + (varsa) ilgili kişiler."""
 
     subject: SubjectRequest
-    related_subjects: list[SubjectRequest] = Field(default_factory=list)
+    related_subjects: list[SubjectRequest] = Field(
+        default_factory=list, max_length=screening_service.MAX_SUBJECTS_PER_RUN - 1
+    )
     entity_id: uuid.UUID | None = None
-    """E1.4'te varlık kütüğüne bağlamak için (şimdilik serbest referans)."""
+    """Sonucun bağlanacağı kütük kaydı; birincil öznenin adı kayıtla aynı olmalıdır."""
 
 
 class MatchCandidateResponse(BaseModel):
@@ -131,6 +141,8 @@ class MatchCandidateResponse(BaseModel):
     source_url: str | None
     review_note: str | None
     reviewed_at: datetime | None
+    carried_from_id: uuid.UUID | None
+    """Doluysa karar bu koşuda verilmedi; aynı özne ve kayıt için önceki insan kararı taşındı."""
 
 
 class ScreeningSummaryResponse(BaseModel):
@@ -236,6 +248,7 @@ def _candidate_response(candidate: MatchCandidate) -> MatchCandidateResponse:
         source_url=candidate.source_url,
         review_note=candidate.review_note,
         reviewed_at=candidate.reviewed_at,
+        carried_from_id=candidate.carried_from_id,
     )
 
 
@@ -298,6 +311,23 @@ async def _load_thresholds(session: AsyncSession) -> ScreeningThresholds:
         raise ValidationFailedError(str(exc)) from exc
 
 
+async def _require_matching_entity(session: AsyncSession, body: ScreeningCreateRequest) -> None:
+    """Sonuç bir varlığın dosyasına yazılacaksa gerçekten o varlık taranmış olmalı.
+
+    Aksi hâlde başka bir adın temiz sonucu bu dosyayı "tarandı" gösterirdi.
+    """
+    if body.entity_id is None:
+        return
+    entity = await entity_service.get_entity(session, body.entity_id)
+    if entity is None or entity.status != EntityStatus.ACTIVE.value:
+        raise NotFoundError("Varlık bulunamadı.")
+    if identity_of(entity.name) != identity_of(body.subject.name):
+        raise ValidationFailedError(
+            f"Taranan ad ile seçilen varlık (“{entity.name}”) aynı değil; "
+            "sonuç bu dosyaya yazılamaz."
+        )
+
+
 # ── Uçlar ────────────────────────────────────────────────────────────────────
 # NOT: /datasets, /{screening_id}'den ÖNCE tanımlanır (yol çakışmasını önler).
 
@@ -357,6 +387,7 @@ async def run_screening(
     Özne sayısı ``screening_sync_subject_limit``i aşarsa istek reddedilir: derin koşu
     Celery'ye aittir (``POST /screenings/deep``), senkron yol NFR'yi korumalıdır.
     """
+    await _require_matching_entity(session, body)
     thresholds = await _load_thresholds(session)
     subjects = [_to_subject(body.subject, force_self=True)]
     subjects += [_to_subject(item, force_self=False) for item in body.related_subjects]
@@ -509,25 +540,31 @@ async def screen_entity(
 
     Kimlik numaraları kütükte şifrelidir ve buradan yente'ye **gönderilmez**: eşleştirme
     ad üzerinden yapılır (yaptırım listeleri TCKN taşımaz).
+
+    ``screening_sync_subject_limit``ten kalabalık dosya kuyruğa alınır: yanıt **202** ve
+    ``status: queued``; sonuç ``GET /screenings/{id}`` ile okunur.
     """
     entity = await entity_service.get_entity(session, entity_id)
     if entity is None:
         raise NotFoundError("Varlık bulunamadı.")
+    if entity.status != EntityStatus.ACTIVE.value:
+        raise ConflictError("Birleştirilmiş kayıt taranamaz; hedef kaydı tarayın.")
 
     thresholds = await _load_thresholds(session)
     subjects = await subjects_for_entity(session, entity)
-    if len(subjects) > settings.screening_sync_subject_limit:
-        raise ValidationFailedError(
-            f"Bu dosyada {len(subjects)} özne var; senkron tarama en fazla "
-            f"{settings.screening_sync_subject_limit} alır. Derin koşuyu kullanın."
-        )
-
     try:
         await billing_service.require_screening_quota(session, principal.tenant_id, len(subjects))
     except billing_service.QuotaExceededError as exc:
         raise QuotaExceededAppError(
             str(exc), details=[{"used": exc.used, "included": exc.included}]
         ) from exc
+    if len(subjects) > settings.screening_sync_subject_limit:
+        # Kalabalık dosya süre sınırına sığmaz: aynı öznelerle kuyruğa alınır (202).
+        queued = await _queue_screening(
+            session, principal, settings, subjects, thresholds, entity_id=entity.id
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return ScreeningDetailResponse(**queued.model_dump(), candidates=[])
     try:
         screening = await screening_service.run_screening(
             session,
@@ -570,6 +607,7 @@ async def queue_deep_screening(
     Kimlik numaraları göreve **mesajla** geçirilir, veritabanına maskeli yazılır: derin
     koşu da senkron koşuyla aynı KVKK kuralına uyar.
     """
+    await _require_matching_entity(session, body)
     thresholds = await _load_thresholds(session)
     subjects = [_to_subject(body.subject, force_self=True)]
     subjects += [_to_subject(item, force_self=False) for item in body.related_subjects]
@@ -580,6 +618,20 @@ async def queue_deep_screening(
             str(exc), details=[{"used": exc.used, "included": exc.included}]
         ) from exc
 
+    return await _queue_screening(
+        session, principal, settings, subjects, thresholds, entity_id=body.entity_id
+    )
+
+
+async def _queue_screening(
+    session: AsyncSession,
+    principal: Principal,
+    settings: Settings,
+    subjects: list[ScreeningSubject],
+    thresholds: ScreeningThresholds,
+    *,
+    entity_id: uuid.UUID | None,
+) -> ScreeningResponse:
     try:
         screening, _queries, _snapshots = await screening_service.create_screening(
             session,
@@ -589,9 +641,14 @@ async def queue_deep_screening(
             dataset=settings.yente_dataset,
             algorithm=settings.yente_algorithm,
             requested_by_user_id=principal.user_id,
-            entity_id=body.entity_id,
+            entity_id=entity_id,
             retention_years=settings.document_retention_years,
             status=ScreeningStatus.QUEUED,
+            max_subjects=(
+                screening_service.MAX_ENTITY_SUBJECTS
+                if entity_id
+                else screening_service.MAX_SUBJECTS_PER_RUN
+            ),
         )
     except ScreeningInputError as exc:
         raise ValidationFailedError(str(exc)) from exc
@@ -603,15 +660,28 @@ async def queue_deep_screening(
     _mask_persisted_identifiers(screening)
     await session.flush()
 
-    dispatch(
+    screening_id = screening.id
+    actor_role = principal.role.value
+
+    async def mark_failed(fresh: AsyncSession) -> None:
+        row = await screening_service.get_screening(fresh, screening_id)
+        if row is not None and row.status == ScreeningStatus.QUEUED.value:
+            await screening_service.fail_screening(
+                fresh, row, error="Tarama kuyruğa alınamadı; koşu yapılmadı.", actor_role=actor_role
+            )
+
+    enqueue_after_commit(
+        session,
         TASK_SCREENING_RUN,
         kwargs={
             "tenant_id": str(principal.tenant_id),
-            "screening_id": str(screening.id),
+            "screening_id": str(screening_id),
             "identifiers": identifiers_by_key,
-            "actor_role": principal.role.value,
+            "actor_role": actor_role,
         },
         redis_url=settings.redis_url,
+        on_failure=mark_failed,
+        failure_message="Tarama kuyruğa alınamadı; koşu yapılmadı. Birazdan yeniden deneyin.",
     )
     summary = await screening_service.summarize_screening(session, screening.id)
     return _screening_response(screening, summary)

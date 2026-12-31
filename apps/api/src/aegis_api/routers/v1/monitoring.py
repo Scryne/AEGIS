@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from aegis_api.dependencies import (
     Principal,
     PrincipalDep,
+    SessionFactoryDep,
     SettingsDep,
     TenantSessionDep,
     YenteClientDep,
@@ -260,12 +261,15 @@ async def put_notifications(
 @router.post("/monitoring/run", response_model=RunResponse, status_code=status.HTTP_200_OK)
 async def run_now(
     principal: RequireRunNow,
-    session: TenantSessionDep,
+    factory: SessionFactoryDep,
     settings: SettingsDep,
     yente: YenteClientDep,
 ) -> RunResponse:
     """İzlenen tüm varlıkları şimdi yeniden tarar (gece görevinin aynısı)."""
-    result = await monitoring_service.run_for_tenant(
-        session, yente, tenant_id=principal.tenant_id, settings=settings
+    result = await monitoring_service.run_monitoring(
+        monitoring_service.tenant_scope(factory, principal.tenant_id),
+        yente,
+        tenant_id=principal.tenant_id,
+        settings=settings,
     )
     return RunResponse(**result)

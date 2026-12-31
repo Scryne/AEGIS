@@ -15,6 +15,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import DataError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from aegis_core.logging import get_logger
@@ -35,6 +36,9 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     QUOTA_EXCEEDED = "quota_exceeded"
     PLAN_LIMIT = "plan_limit"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
+    PAYLOAD_TOO_LARGE = "payload_too_large"
+    SERVICE_UNAVAILABLE = "service_unavailable"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -133,13 +137,31 @@ class PlanLimitError(AppError):
     code = ErrorCode.PLAN_LIMIT
 
 
+class PayloadTooLargeError(AppError):
+    """Gönderilen dosya/gövde sınırı aşıyor (413)."""
+
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    code = ErrorCode.PAYLOAD_TOO_LARGE
+
+
+class ServiceUnavailableError(AppError):
+    """Bağımlı servis (Redis, kuyruk, depo) şu an yanıt vermiyor (503)."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = ErrorCode.SERVICE_UNAVAILABLE
+
+
 _HTTP_STATUS_TO_CODE: dict[int, ErrorCode] = {
     status.HTTP_400_BAD_REQUEST: ErrorCode.VALIDATION_ERROR,
     status.HTTP_401_UNAUTHORIZED: ErrorCode.UNAUTHORIZED,
     status.HTTP_403_FORBIDDEN: ErrorCode.FORBIDDEN,
     status.HTTP_404_NOT_FOUND: ErrorCode.NOT_FOUND,
     status.HTTP_409_CONFLICT: ErrorCode.CONFLICT,
+    status.HTTP_405_METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
+    status.HTTP_413_CONTENT_TOO_LARGE: ErrorCode.PAYLOAD_TOO_LARGE,
+    status.HTTP_422_UNPROCESSABLE_CONTENT: ErrorCode.VALIDATION_ERROR,
     status.HTTP_429_TOO_MANY_REQUESTS: ErrorCode.RATE_LIMITED,
+    status.HTTP_503_SERVICE_UNAVAILABLE: ErrorCode.SERVICE_UNAVAILABLE,
 }
 
 
@@ -166,10 +188,11 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         return _error_response(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             ErrorCode.VALIDATION_ERROR,
             "İstek doğrulaması başarısız.",
-            jsonable_encoder(exc.errors()),
+            # ``input`` ve ``ctx`` geri yazılmaz: reddedilen değer parola ya da TCKN olabilir.
+            [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()],
         )
 
     @app.exception_handler(StarletteHTTPException)
@@ -178,7 +201,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         code = _HTTP_STATUS_TO_CODE.get(exc.status_code, ErrorCode.INTERNAL_ERROR)
         message = exc.detail if isinstance(exc.detail, str) else "HTTP hatası."
-        return _error_response(exc.status_code, code, message)
+        return _error_response(
+            exc.status_code, code, message, headers=dict(exc.headers) if exc.headers else None
+        )
 
     @app.exception_handler(DecryptionError)
     async def _handle_decryption_error(_request: Request, exc: DecryptionError) -> JSONResponse:
@@ -188,6 +213,25 @@ def register_exception_handlers(app: FastAPI) -> None:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             ErrorCode.DATA_UNREADABLE,
             "Bu kayıt mevcut şifreleme anahtarıyla açılamıyor; anahtar ayarını denetleyin.",
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def _handle_integrity_error(_request: Request, exc: IntegrityError) -> JSONResponse:
+        # Servisler çakışmayı önceden denetler; buraya yalnız eşzamanlı iki istek düşer.
+        logger.warning("butunluk_cakismasi", error=type(exc.orig).__name__)
+        return _error_response(
+            status.HTTP_409_CONFLICT,
+            ErrorCode.CONFLICT,
+            "Kayıt aynı anda yapılan başka bir işlemle çakıştı; yenileyip tekrar deneyin.",
+        )
+
+    @app.exception_handler(DataError)
+    async def _handle_data_error(_request: Request, exc: DataError) -> JSONResponse:
+        logger.warning("gecersiz_veri", error=type(exc.orig).__name__)
+        return _error_response(
+            status.HTTP_400_BAD_REQUEST,
+            ErrorCode.VALIDATION_ERROR,
+            "Gönderilen değerlerden biri kaydedilemiyor (çok uzun ya da geçersiz karakter).",
         )
 
     @app.exception_handler(Exception)

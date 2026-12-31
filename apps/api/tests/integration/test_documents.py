@@ -82,7 +82,7 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
         lambda key, expires_in=300, settings=None: f"https://depo.test/{key}?imza=xyz",
     )
     # Kuyruğa gerçek mesaj bırakılmaz; çıkarım testte elle tetiklenir.
-    monkeypatch.setattr("aegis_api.routers.v1.documents.dispatch", lambda *a, **k: "task-id")
+    monkeypatch.setattr("aegis_api.queue.dispatch", lambda *a, **k: "task-id")
     monkeypatch.setattr("aegis_worker.tasks.documents.get_object", _get)
     return store
 

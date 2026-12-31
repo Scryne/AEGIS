@@ -36,6 +36,7 @@ from aegis_core.sib.kodlar import (
     TEROR_ORGUT_TURLERI,
     TUZEL_BAGLANTI,
 )
+from aegis_core.textutil import clean_tree
 
 GIZLILIK = (
     "GİZLİDİR — 5549 sayılı Kanun m.4/2: şüpheli işlem bildiriminde bulunulduğu, denetim "
@@ -77,6 +78,7 @@ def _tablo(belge: Any, satirlar: Iterable[tuple[str, str]]) -> None:
 
 
 def render_docx(form: SibFormu, referans_no: str, uretim: datetime) -> bytes:
+    form = SibFormu.model_validate(clean_tree(form.model_dump()))
     belge = DocxDocument()
     belge.styles["Normal"].font.size = Pt(10)
     for bolum in belge.sections:

@@ -168,7 +168,9 @@ async def acknowledge(
     session: TenantSessionDep,
 ) -> AlertResponse:
     """Alarmı gerekçeyle "görüldü" yapar; alarm silinmez."""
-    alert = await session.get(MonitoringAlert, alert_id)  # RLS: yalnız kendi kiracısının satırı
+    alert = await session.get(
+        MonitoringAlert, alert_id, with_for_update=True
+    )  # RLS: yalnız kendi kiracısının satırı
     if alert is None:
         raise NotFoundError("Alarm bulunamadı.")
     await monitoring_service.acknowledge(

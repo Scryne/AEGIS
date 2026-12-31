@@ -91,3 +91,71 @@ def test_scheme_credentials_and_public_ok() -> None:
         "https://hook.example.com/aegis", allow_http=False, allow_private=False, resolver=public
     )
     check_url("http://localhost:9000/h", allow_http=True, allow_private=True)  # geliştirme ayarı
+
+
+# ── Denetim 2026-12-30 ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("url", ["https://h.example.com:99999/x", "https://[::1", "https://a..b/x"])
+def test_malformed_url_is_a_user_error(url: str) -> None:
+    def resolver(host: str, port: int) -> list[str]:
+        host.encode("idna")  # getaddrinfo'nun yaptığı dönüşüm; hatası UnicodeError'dur
+        return ["93.184.216.34"]
+
+    with pytest.raises(UnsafeUrlError):
+        check_url(url, allow_http=False, allow_private=False, resolver=resolver)
+
+
+def _deliver_once(handler, addresses):  # type: ignore[no-untyped-def]
+    """``_attempt``'i DNS'i sahte adreslere bağlayarak koşturur."""
+    import asyncio
+    import uuid
+    from types import SimpleNamespace
+
+    import httpx
+
+    from aegis_core.webhooks import service
+
+    async def go():  # type: ignore[no-untyped-def]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await service._attempt(
+                client,
+                SimpleNamespace(url="https://hook.example.com/a?b=1", secret="whsec_x"),
+                SimpleNamespace(payload={"id": "1"}, event="ping", id=uuid.uuid4()),
+                SimpleNamespace(webhook_allow_http=False, webhook_allow_private=False),
+            )
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(signing, "_system_resolver", lambda host, port: addresses)
+        return asyncio.run(go())
+
+
+def test_delivery_connects_to_the_checked_address() -> None:
+    """DNS rebinding: denetlenen IP'ye bağlanılır, ad ikinci kez çözümlenmez."""
+    import httpx
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "2606:2800:220:1::1":
+            raise httpx.ConnectError("IPv6 yok")
+        return httpx.Response(204)
+
+    assert _deliver_once(handler, ["2606:2800:220:1::1", "93.184.216.34"]) == (204, None)
+    assert seen[-1].url.host == "93.184.216.34"
+    assert seen[-1].url.raw_path == b"/a?b=1"
+    assert seen[-1].headers["host"] == "hook.example.com"
+    assert seen[-1].extensions["sni_hostname"] == "hook.example.com"
+
+
+def test_unexpected_delivery_error_does_not_escape() -> None:
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.InvalidURL("bozuk")
+
+    code, error = _deliver_once(handler, ["93.184.216.34"])
+    assert code is None
+    assert error is not None
+    assert "InvalidURL" in error

@@ -81,8 +81,10 @@ class Kodlar(BaseModel):
     kategori_zorunlu_sk: dict[str, list[str]]
 
 
-async def _taslak(session: AsyncSession, draft_id: uuid.UUID) -> SibDraft:
-    taslak = await session.get(SibDraft, draft_id)  # RLS: yalnız kendi kiracısı
+async def _taslak(session: AsyncSession, draft_id: uuid.UUID, *, kilit: bool = True) -> SibDraft:
+    taslak = await session.get(
+        SibDraft, draft_id, with_for_update=kilit
+    )  # RLS: yalnız kendi kiracısı
     if taslak is None:
         raise NotFoundError("ŞİB taslağı bulunamadı.")
     return taslak
@@ -170,7 +172,7 @@ async def listele(
 
 @router.get("/sib-drafts/{draft_id}", response_model=SibDetay)
 async def detay(draft_id: uuid.UUID, _principal: RequireSib, session: TenantSessionDep) -> SibDetay:
-    return await _detay(session, await _taslak(session, draft_id))
+    return await _detay(session, await _taslak(session, draft_id, kilit=False))
 
 
 @router.put("/sib-drafts/{draft_id}", response_model=SibDetay)

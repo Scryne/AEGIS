@@ -359,3 +359,29 @@ def test_puan_dokumu_dayanagiyla_basilir(dossier: DossierData, renderer) -> None
 @pytest.mark.parametrize("renderer", [render_dossier_pdf, render_dossier_docx])
 def test_puansiz_dosyada_bolum_basilmaz(dossier: DossierData, renderer) -> None:  # type: ignore[no-untyped-def]
     assert _normalize("Risk puanı") not in _text(renderer(dossier))
+
+
+# ── Denetim 2026-12-30 ───────────────────────────────────────────────────────
+
+
+def _named(data: DossierData, caption: str) -> DossierData:
+    section = replace(data.screenings[0], matches=(replace(_confirmed_match(), caption=caption),))
+    return replace(data, screenings=(section,))
+
+
+def test_latin_disi_ad_pdfte_kutucuk_olmaz(dossier: DossierData) -> None:
+    """Vera Kiril taşımaz: ad çeviri yazıyla basılır ve not düşülür; Word özgün yazımı taşır."""
+    data = _named(dossier, "Владимир Петров")
+    text = " ".join(_pdf_text(render_dossier_pdf(data)).split())
+    assert "Vladimir Petrov" in text
+    assert "özgün yazım" in text
+    assert "özgün yazım" not in render_dossier_html(dossier)
+    word = DocxDocument(io.BytesIO(render_dossier_docx(data)))
+    assert any("Владимир" in c.text for t in word.tables for r in t.rows for c in r.cells)
+
+
+def test_denetim_karakteri_word_ciktisini_dusurmez(dossier: DossierData) -> None:
+    data = _named(dossier, "Bozuk\x0bAd\x01")
+    word = DocxDocument(io.BytesIO(render_dossier_docx(data)))
+    assert any("BozukAd" in c.text for t in word.tables for r in t.rows for c in r.cells)
+    assert render_dossier_pdf(data).startswith(b"%PDF-")

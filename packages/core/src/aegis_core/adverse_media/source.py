@@ -42,12 +42,21 @@ class NewsProvider(Protocol):
     async def search(self, query: str, limit: int) -> list[NewsHit]: ...
 
 
+class NewsSourceError(RuntimeError):
+    """Kaynak yanıt verdi ama yanıt haber listesi değil."""
+
+
 def parse_rss(xml_text: str, limit: int) -> list[NewsHit]:
-    """RSS 2.0 öğelerini ``NewsHit``e çevirir; bozuk öğe atlanır, bozuk belge boş liste."""
+    """RSS 2.0 öğelerini ``NewsHit``e çevirir; bozuk öğe atlanır.
+
+    Bozuk belge ``NewsSourceError``dır: "haber bulunamadı" ile "kaynak okunamadı" aynı şey değil.
+    """
     try:
         kok = ElementTree.fromstring(xml_text)
-    except (ParseError, DefusedXmlException):
-        return []
+    except (ParseError, DefusedXmlException) as exc:
+        raise NewsSourceError("Haber kaynağının yanıtı okunamadı.") from exc
+    if kok.tag != "rss":  # hata/onay sayfası da geçerli XML olabilir
+        raise NewsSourceError("Haber kaynağı RSS döndürmedi.")
     sonuc: list[NewsHit] = []
     for item in kok.iter("item"):
         baslik = (item.findtext("title") or "").strip()

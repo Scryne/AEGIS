@@ -237,8 +237,11 @@ async def _detail(session: Any, case: ComplianceCase, principal: Principal) -> C
     )
 
 
-async def _load(session: Any, case_id: uuid.UUID) -> ComplianceCase:
-    case: ComplianceCase | None = await session.get(ComplianceCase, case_id)  # RLS
+async def _load(session: Any, case_id: uuid.UUID, *, lock: bool = True) -> ComplianceCase:
+    """Vakayı getirir; değiştiren uçlar satırı kilitler ki iki karar aynı durumdan çıkmasın."""
+    case: ComplianceCase | None = await session.get(  # RLS
+        ComplianceCase, case_id, with_for_update=lock
+    )
     if case is None:
         raise NotFoundError("Vaka bulunamadı.")
     return case
@@ -325,7 +328,7 @@ async def get_case(
     case_id: uuid.UUID, principal: PrincipalDep, session: TenantSessionDep
 ) -> CaseDetailResponse:
     """Vaka ayrıntısı: EDD listesi, yorumlar ve denetim izinden tam geçmiş."""
-    return await _detail(session, await _load(session, case_id), principal)
+    return await _detail(session, await _load(session, case_id, lock=False), principal)
 
 
 @router.post("/{case_id}/actions", response_model=CaseDetailResponse)

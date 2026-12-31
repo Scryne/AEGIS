@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
 from aegis_core.adverse_media.service import build_queries, core_name, negative_terms
-from aegis_core.adverse_media.source import parse_rss
+from aegis_core.adverse_media.source import NewsSourceError, parse_rss
 
 RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
@@ -32,8 +34,10 @@ def test_parse_rss_rejects_entities_and_garbage() -> None:
         '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]>'
         "<rss><channel><item><title>&a;</title><link>https://x.y/z</link></item></channel></rss>"
     )
-    assert parse_rss(bomba, 10) == []
-    assert parse_rss("Please limit requests", 10) == []
+    # Okunamayan yanıt "haber yok" gibi görünmemeli.
+    for yanit in (bomba, "Please limit requests", "<html><body>Onay</body></html>"):
+        with pytest.raises(NewsSourceError):
+            parse_rss(yanit, 10)
 
 
 def test_core_name_and_queries() -> None:

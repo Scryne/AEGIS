@@ -14,6 +14,8 @@ Python'dur ve her yerde aynı çalışır. Gerekçenin tamamı ADR-0008'dedir.
 ve ``ş ğ ı İ`` harflerini TAŞIMAZ — bu harfler raporda kutucuk olarak çıkardı. Bu yüzden
 reportlab'ın kendi dağıtımıyla gelen **Bitstream Vera** TTF yüzleri kaydedilir; Vera
 Türkçe alfabenin tamamını kapsar ve ayrıca bir font dosyası depoya eklemeyi gerektirmez.
+Vera Kiril/Arap/Çin yazısı taşımaz: liste kayıtlarında geçen böyle adlar PDF'te boş kutu olurdu.
+Bu harfler Latin çeviri yazısıyla basılır ve belgenin sonuna not düşülür; Word özgün yazımı taşır.
 
 Kayıt xhtml2pdf'in ``@font-face`` yolundan **geçmez**: o yol fontu bir geçici dosyaya
 kopyalayıp adıyla yeniden açar ve Windows'ta ``PermissionError`` verir (dosya hâlâ
@@ -29,9 +31,11 @@ from __future__ import annotations
 import io
 import os
 import threading
+import unicodedata
 from typing import Any
 
 import reportlab
+from anyascii import anyascii
 from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, RGBColor
@@ -47,6 +51,7 @@ from aegis_core.reports import labels
 from aegis_core.reports.dossier import DossierData, dataset_version_rows
 from aegis_core.reports.risk import RiskLevel
 from aegis_core.reports.score import BAND_LABELS
+from aegis_core.textutil import clean_tree
 
 logger = get_logger("aegis.reports.render")
 
@@ -59,6 +64,11 @@ _VERA_FACES: dict[str, tuple[str, int, int]] = {
     "Vera-Italic": ("VeraIt.ttf", 0, 1),
     "Vera-BoldItalic": ("VeraBI.ttf", 1, 1),
 }
+
+TRANSLITERATION_NOTE = (
+    "Latin alfabesi dışındaki adlar bu PDF'te Latin harfleriyle gösterilmiştir; özgün yazım "
+    "raporun Word çıktısında ve kayıtta durur."
+)
 
 _font_lock = threading.Lock()
 _fonts_registered = False
@@ -90,26 +100,58 @@ def register_report_fonts() -> str:
         return REPORT_FONT_FAMILY
 
 
-def _environment() -> Environment:
-    """Jinja2 ortamı — HTML kaçışı AÇIK (rapor içeriği kullanıcı verisidir)."""
+def _latin_text(text: str) -> str:
+    """Yazı tipinde karşılığı olmayan harfleri Latin çeviri yazısıyla değiştirir."""
+    glyphs = pdfmetrics.getFont(REPORT_FONT_FAMILY).face.charToGlyph
+    out: list[str] = []
+    for ch in unicodedata.normalize("NFC", text):
+        if ch.isspace() or ord(ch) in glyphs:
+            out.append(ch)
+        elif not unicodedata.combining(ch) and unicodedata.category(ch) != "Cf":
+            out.append(anyascii(ch) or "?")
+    return "".join(out)
+
+
+def _environment(transliterated: list[str]) -> Environment:
+    """Jinja2 ortamı — HTML kaçışı AÇIK (rapor içeriği kullanıcı verisidir).
+
+    Çeviri yazıya dönen metinler ``transliterated`` listesine eklenir.
+    """
+
+    def finalize(value: Any) -> Any:
+        if type(value) is not str:
+            return value
+        latin = _latin_text(value)
+        if latin != unicodedata.normalize("NFC", value):
+            transliterated.append(value)
+        return latin
+
     return Environment(
         loader=PackageLoader("aegis_core.reports", "templates"),
         autoescape=select_autoescape(["html"]),
         trim_blocks=True,
         lstrip_blocks=True,
+        finalize=finalize,
     )
 
 
 def render_dossier_html(data: DossierData) -> str:
     """Dosya raporunu HTML olarak üretir (PDF'in kaynağı; testte de okunabilir)."""
     font_family = register_report_fonts()
-    template = _environment().get_template("dossier.html")
-    return template.render(
-        data=data,
+    transliterated: list[str] = []
+    template = _environment(transliterated).get_template("dossier.html")
+    html = template.render(
+        data=clean_tree(data),
         font_family=font_family,
         dataset_versions=dataset_version_rows(data.dataset_versions),
         band_labels=BAND_LABELS,
     )
+    if transliterated:
+        html = html.replace(
+            "</body>",
+            f'<p class="muted small">{TRANSLITERATION_NOTE}</p></body>',
+        )
+    return html
 
 
 def render_dossier_pdf(data: DossierData) -> bytes:
@@ -163,6 +205,7 @@ def render_dossier_docx(data: DossierData) -> bytes:
     İçerik PDF ile birebir aynı bölümlerden oluşur; kaynak da aynı ``DossierData``dır.
     Word çıktısı, kurumun raporu kendi antetli şablonuna taşıyabilmesi içindir.
     """
+    data = clean_tree(data)
     document = DocxDocument()
     normal = document.styles["Normal"]
     normal.font.size = Pt(9)

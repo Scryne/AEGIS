@@ -31,6 +31,8 @@ from aegis_core.webhooks import signing
 logger = get_logger("aegis.webhooks")
 
 MAX_ENDPOINTS = 10
+ATTEMPT_TIMEOUT_SECONDS = 20
+CONCURRENCY = 10
 
 
 class WebhookError(Exception):
@@ -40,9 +42,11 @@ class WebhookError(Exception):
         self.message = message
 
 
-def _check(url: str, settings: Settings) -> None:
+async def _check(url: str, settings: Settings) -> None:
     try:
-        signing.check_url(
+        # Ad çözümlemesi engelleyicidir; olay döngüsünü tutmasın.
+        await asyncio.to_thread(
+            signing.check_url,
             url,
             allow_http=settings.webhook_allow_http,
             allow_private=settings.webhook_allow_private,
@@ -71,7 +75,7 @@ async def create_endpoint(
     actor_user_id: uuid.UUID,
     actor_role: str,
 ) -> tuple[WebhookEndpoint, str]:
-    _check(url, settings)
+    await _check(url, settings)
     count = len(list(await session.scalars(select(WebhookEndpoint.id))))
     if count >= MAX_ENDPOINTS:
         raise WebhookError("invalid", f"En çok {MAX_ENDPOINTS} webhook adresi tanımlanabilir.")
@@ -102,7 +106,7 @@ async def update_endpoint(
     actor_role: str,
 ) -> WebhookEndpoint:
     if url is not None:
-        _check(url, settings)
+        await _check(url, settings)
         endpoint.url = url.strip()
     if events is not None:
         endpoint.events = _events(events)
@@ -219,31 +223,61 @@ async def _attempt(
     endpoint: WebhookEndpoint,
     delivery: WebhookDelivery,
     settings: Settings,
-    now: datetime,
 ) -> tuple[int | None, str | None]:
+    """Tek teslim denemesi; hiçbir hata dışarı çıkmaz (bir uç bütün turu düşürmesin)."""
     try:
-        # Ad çözümlemesi engelleyicidir; olay döngüsünü tutmasın. DNS kayıttan sonra değişmiş
-        # olabileceği için her teslimde yeniden denetlenir.
-        await asyncio.to_thread(
-            signing.check_url,
-            endpoint.url,
-            allow_http=settings.webhook_allow_http,
-            allow_private=settings.webhook_allow_private,
-        )
+        async with asyncio.timeout(ATTEMPT_TIMEOUT_SECONDS):
+            return await _send(client, endpoint, delivery, settings)
     except signing.UnsafeUrlError as exc:
         return None, str(exc)
+    except TimeoutError:
+        return None, f"Alıcı {ATTEMPT_TIMEOUT_SECONDS} sn içinde yanıt vermedi."
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
+        return None, f"Bağlantı hatası: {type(exc).__name__}"
+
+
+async def _send(
+    client: httpx.AsyncClient,
+    endpoint: WebhookEndpoint,
+    delivery: WebhookDelivery,
+    settings: Settings,
+) -> tuple[int | None, str | None]:
+    # DNS kayıttan sonra değişmiş olabilir: her teslimde yeniden denetlenir.
+    addresses = await asyncio.to_thread(
+        signing.check_url,
+        endpoint.url,
+        allow_http=settings.webhook_allow_http,
+        allow_private=settings.webhook_allow_private,
+    )
     body = json.dumps(delivery.payload, ensure_ascii=False, separators=(",", ":")).encode()
+    # Zaman damgası gönderim anıdır: turun başı yazılsaydı yavaş bir turda alıcının ±5 dk
+    # penceresi aşılır, geçerli imza reddedilirdi.
+    timestamp = int(datetime.now(UTC).timestamp())
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "AEGIS-Webhooks/1",
         signing.EVENT_HEADER: delivery.event,
         signing.DELIVERY_HEADER: str(delivery.id),
-        signing.SIGNATURE_HEADER: signing.sign(endpoint.secret, body, int(now.timestamp())),
+        signing.SIGNATURE_HEADER: signing.sign(endpoint.secret, body, timestamp),
     }
-    try:
-        res = await client.post(endpoint.url, content=body, headers=headers, timeout=10.0)
-    except httpx.HTTPError as exc:
-        return None, f"Bağlantı hatası: {type(exc).__name__}"
+    url = httpx.URL(endpoint.url)
+    # Denetlenen IP'ye bağlanılır; ad yalnız Host başlığında ve TLS doğrulamasında kullanılır.
+    targets = [url.copy_with(host=a) for a in addresses] or [url]
+    extensions = {"sni_hostname": url.raw_host.decode("ascii")} if addresses else {}
+    headers["Host"] = url.netloc.decode("ascii")
+    for position, target in enumerate(targets):
+        request = client.build_request(
+            "POST", target, content=body, headers=headers, timeout=10.0, extensions=extensions
+        )
+        try:
+            # Yanıt gövdesi okunmaz: yalnız durum kodu gerekir, sonsuz gövde belleği doldurmaz.
+            res = await client.send(request, stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if position == len(targets) - 1:
+                raise
+            continue
+        await res.aclose()
+        break
     if 200 <= res.status_code < 300:
         return res.status_code, None
     return res.status_code, f"Alıcı {res.status_code} döndü."
@@ -269,13 +303,25 @@ async def deliver_due(
         )
     )
     delivered = retried = dead = 0
+    due: list[tuple[WebhookDelivery, WebhookEndpoint]] = []
     for delivery in rows:
         endpoint = await session.get(WebhookEndpoint, delivery.endpoint_id)
         if endpoint is None or not endpoint.active:
             delivery.status = "skipped"
             delivery.last_error = "Uç kapalı ya da silinmiş."
             continue
-        code, error = await _attempt(client, endpoint, delivery, settings, at)
+        due.append((delivery, endpoint))
+    # Yanıt vermeyen bir uç diğerlerini bekletmesin; ağ adımı veritabanına dokunmaz.
+    slots = asyncio.Semaphore(CONCURRENCY)
+
+    async def attempt(
+        delivery: WebhookDelivery, endpoint: WebhookEndpoint
+    ) -> tuple[int | None, str | None]:
+        async with slots:
+            return await _attempt(client, endpoint, delivery, settings)
+
+    outcomes = await asyncio.gather(*(attempt(d, e) for d, e in due))
+    for (delivery, _), (code, error) in zip(due, outcomes, strict=True):
         delivery.attempts += 1
         delivery.last_status_code = code
         delivery.last_error = error

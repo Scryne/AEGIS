@@ -40,6 +40,7 @@ from aegis_core.sib.form import (
 )
 from aegis_core.sib.kodlar import REHBER
 from aegis_core.ubo import service as ubo_service
+from aegis_core.ubo.compute import Basis
 
 OBJECT_TYPE = "sib_draft"
 
@@ -63,6 +64,18 @@ def _ad_soyad(tam: str) -> tuple[str, str]:
     if len(parcalar) < 2:
         return tam, ""
     return " ".join(parcalar[:-1]), parcalar[-1]
+
+
+def _faydalanici_dayanagi(kisi: dict[str, Any]) -> str:
+    """Kişi neden gerçek faydalanıcı sayıldı; kontrol/yönetici dayanağında pay yazılmaz."""
+    dayanak = kisi.get("basis")
+    if dayanak == Basis.CONTROL.value:
+        neden = "Eşiği aşan pay sahibi yok; kontrol bağıyla belirlendi"
+    elif dayanak == Basis.SENIOR_MANAGEMENT.value:
+        neden = "Eşiği aşan pay sahibi yok; üst düzey yönetici olarak belirlendi"
+    else:
+        neden = f"Etkin pay %{kisi.get('effective_percent', '?')}"
+    return f"{neden} (AEGIS gerçek faydalanıcı hesabı)."
 
 
 def _ulke(kod: str | None) -> str:
@@ -137,14 +150,16 @@ async def onden_doldur(
                 _gercek_kisi(
                     kaynak,
                     baglanti="gercek_faydalanici",
-                    ek_bilgi=(
-                        f"Etkin pay %{kisi.get('effective_percent', '?')} "
-                        "(AEGIS gerçek faydalanıcı hesabı)."
-                    ),
+                    ek_bilgi=_faydalanici_dayanagi(kisi),
                 )
             )
         if ubo.result.get("status") == "not_determinable":
             olgular.append("Gerçek faydalanıcı mevcut kayıtlarla belirlenemedi.")
+        if await ubo_service.is_stale(session, ubo):
+            olgular.append(
+                "Ortaklık kayıtları son gerçek faydalanıcı hesabından sonra değişti; "
+                "hesap yenilenmeli."
+            )
 
     dosya = await build_dossier(session, entity)
     olgular = [f"{b.title}: {b.rationale}" for b in dosya.risk.findings] + olgular

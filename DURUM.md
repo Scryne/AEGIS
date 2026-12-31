@@ -13,7 +13,7 @@ Bulgular, düzeltmeler ve sorular: `docs/denetim-2026-12-30.md`. Arayüzün işl
   başka kişiye geçebiliyordu; onaylı eşleşme on gece sonra dosyadan düşüyordu; kayıt birleştirme taramaları geride
   bırakıyordu; toplu yüklemede ve belgede TCKN açık saklanabiliyordu; üretimde rapor indirilemiyordu.
 - **Ölçüm:** 454 hızlı + 180 entegrasyon + 17 web testi; ruff, mypy (158 dosya), eslint, tsc, `next build` temiz;
-  `pip-audit` 0 (pillow CVE-2026-137940 gerekçeli istisna, düzeltmesi yok), `pnpm audit --prod` 0.
+  `pip-audit` 1 (pillow CVE-2026-137940, düzeltilmiş sürümü yok; `security` işi bu yüzden kırmızı), `pnpm audit --prod` 0.
 - **Çalışan ürün:** dört rol, 21 adres; ana akışlar, API kapalı ve kısmi arıza halleri; 74 karede taşma ve konsol hatası yok.
 - **Doğrulanmadı:** gerçek SMTP, gerçek GLEIF ve haber kaynağı, Docling'in kendisi, üretim sunucusu. `-m screening`
   yerelde koşulmadı (Docker ister), CI'daki `screening-recall` işi koşar.

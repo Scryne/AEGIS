@@ -52,7 +52,7 @@ def _convert_with_docling(data: bytes, filename: str) -> ConvertedDocument:
         from docling.document_converter import DocumentConverter
     except ImportError as exc:  # pragma: no cover - kurulum kararına bağlı
         raise ExtractionEngineUnavailableError(
-            "Docling kurulu değil. Worker imajında `uv sync --extra extraction` ile "
+            "Docling kurulu değil. Worker imajında `uv sync --group extraction` ile "
             "kurulur; kurulmadan PDF çıkarımı yapılamaz (belge yine de saklanır)."
         ) from exc
 

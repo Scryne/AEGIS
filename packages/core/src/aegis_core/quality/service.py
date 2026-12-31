@@ -22,6 +22,9 @@ from aegis_core.services import audit as audit_service
 async def labels(session: AsyncSession) -> list[Label]:
     rows = await session.execute(
         select(MatchCandidate.score, MatchCandidate.decision, MatchCandidate.decided_automatically)
+        # Taşınmış karar yeni bir etiket değildir: her gece aynı kararı yeniden saymak
+        # "yeterli etiket" eşiğini ve oranları şişirirdi.
+        .where(MatchCandidate.carried_from_id.is_(None))
     )
     return [Label(float(s), str(d), bool(a)) for s, d, a in rows]
 

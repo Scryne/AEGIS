@@ -20,7 +20,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -36,6 +36,15 @@ from aegis_core.models import (
     ScreeningStatus,
     SubjectRole,
 )
+from aegis_core.retention import retention_deadline
+from aegis_core.screening.decisions import (
+    OUTCOME_FAILED,
+    OUTCOME_OK,
+    OUTCOME_TRUNCATED,
+    candidate_identity,
+    identities_by_key,
+    load_decisions,
+)
 from aegis_core.screening.normalization import SubjectType, name_variants, normalize_name
 from aegis_core.screening.thresholds import (
     MatchDecision,
@@ -46,6 +55,7 @@ from aegis_core.screening.yente import (
     SCHEMA_COMPANY,
     SCHEMA_PERSON,
     MatchQuery,
+    MatchResults,
     SyncYenteClient,
     YenteClient,
     YenteError,
@@ -59,6 +69,12 @@ logger = get_logger("aegis.screening.service")
 MAX_SUBJECTS_PER_RUN = 50
 # Özne başına yente'den istenen azami aday sayısı.
 DEFAULT_CANDIDATE_LIMIT = 10
+# Karar bandındaki adaylar sınıra sığmazsa özne bir kez bu sınırla yeniden sorulur.
+WIDE_CANDIDATE_LIMIT = 100
+# Tek yente isteğindeki azami sorgu; daha kalabalık dosya parça parça sorulur.
+QUERIES_PER_REQUEST = 50
+# Kütükten okunan dosyada (şirket + bütün bağlı kişiler) azami özne.
+MAX_ENTITY_SUBJECTS = 500
 
 
 class ScreeningInputError(ValueError):
@@ -75,6 +91,9 @@ class ScreeningSubject:
     country: str | None = None
     identifiers: dict[str, str] = field(default_factory=dict)
     """FtM özellik adı → değer (``taxNumber``, ``registrationNumber``, ``idNumber``)."""
+
+    entity_id: uuid.UUID | None = None
+    """Öznenin kütükteki kaydı; aynı adlı iki kişiyi ayırır (``screening.decisions``)."""
 
 
 @dataclass(frozen=True)
@@ -140,18 +159,18 @@ def _build_queries(
                 "role": subject.role.value,
                 "country": subject.country,
                 "identifiers": dict(subject.identifiers),
+                "entity_id": str(subject.entity_id) if subject.entity_id else None,
             }
         )
     return queries, snapshots
 
 
-def _validate_subjects(subjects: Sequence[ScreeningSubject]) -> None:
+def _validate_subjects(subjects: Sequence[ScreeningSubject], *, limit: int) -> None:
     if not subjects:
         raise ScreeningInputError("En az bir özne gereklidir.")
-    if len(subjects) > MAX_SUBJECTS_PER_RUN:
+    if len(subjects) > limit:
         raise ScreeningInputError(
-            f"Tek koşuda en fazla {MAX_SUBJECTS_PER_RUN} özne taranabilir "
-            f"(verilen: {len(subjects)})."
+            f"Tek koşuda en fazla {limit} özne taranabilir (verilen: {len(subjects)})."
         )
     for subject in subjects:
         if not subject.name.strip():
@@ -265,13 +284,14 @@ async def create_screening(
     entity_id: uuid.UUID | None = None,
     retention_years: int = 5,
     status: ScreeningStatus = ScreeningStatus.RUNNING,
+    max_subjects: int = MAX_SUBJECTS_PER_RUN,
 ) -> tuple[Screening, list[MatchQuery], list[dict[str, Any]]]:
     """Tarama satırını (henüz sonuçsuz) oluşturur ve sorguları hazırlar.
 
     Koşunun kendisi başarısız olsa bile kayıt kalır — "ne zaman neyi taramaya çalıştık"
     denetim izinin parçasıdır.
     """
-    _validate_subjects(subjects)
+    _validate_subjects(subjects, limit=max_subjects)
     queries, snapshots = _build_queries(subjects)
     primary = subjects[0]
     primary_snapshot = snapshots[0]
@@ -291,18 +311,136 @@ async def create_screening(
         status=status.value,
         requested_by_user_id=requested_by_user_id,
         started_at=datetime.now(UTC),
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(screening)
     await session.flush()
     return screening, queries, snapshots
 
 
+@dataclass(frozen=True)
+class MatchOutcome:
+    """Motorun cevabı: adaylar + sonucu eksik kalan özneler."""
+
+    results: dict[str, list[YenteMatch]]
+    errors: dict[str, str] = field(default_factory=dict)
+    truncated: frozenset[str] = frozenset()
+
+
+async def match_subjects(
+    client: YenteClient,
+    queries: Sequence[MatchQuery],
+    *,
+    thresholds: ScreeningThresholds,
+    limit: int,
+) -> MatchOutcome:
+    """Özneleri parça parça sorar; sınıra takılan özneyi daha geniş sınırla yeniden sorar.
+
+    Aday listesi sınırda kesilirse en önemli bilgi "gösterilmeyen aday var mı"dır. Kesilen kısım
+    otomatik eleme bandındaysa kayıp yoktur; karar bandındaysa özne geniş sınırla yeniden
+    sorulur, yine sığmazsa ``truncated`` işaretlenir.
+    """
+
+    async def ask(batch: Sequence[MatchQuery], size: int) -> MatchResults:
+        return await client.match(
+            batch,
+            cutoff=thresholds.candidate_cutoff,
+            threshold=thresholds.auto_flag_at,
+            limit=size + 1,  # bir fazlası: listenin kesilip kesilmediği anlaşılsın
+        )
+
+    def cut(matches: Sequence[YenteMatch], size: int) -> bool:
+        return len(matches) > size and matches[size].score >= thresholds.auto_dismiss_below
+
+    results: dict[str, list[YenteMatch]] = {}
+    errors: dict[str, str] = {}
+    truncated: set[str] = set()
+    for start in range(0, len(queries), QUERIES_PER_REQUEST):
+        batch = queries[start : start + QUERIES_PER_REQUEST]
+        found = await ask(batch, limit)
+        results.update(found)
+        errors.update(found.errors)
+        crowded = [q for q in batch if cut(found.get(q.key, []), limit)]
+        if not crowded:
+            continue
+        try:
+            wide = await ask(crowded, WIDE_CANDIDATE_LIMIT)
+        except YenteError as exc:
+            logger.warning("yente_genis_sorgu_hatasi", error=str(exc))
+            truncated.update(q.key for q in crowded)
+            continue
+        for query in crowded:
+            if query.key in wide.errors:
+                truncated.add(query.key)
+                continue
+            results[query.key] = wide[query.key]
+            if cut(wide[query.key], WIDE_CANDIDATE_LIMIT):
+                truncated.add(query.key)
+
+    for key, matches in results.items():
+        in_band = sum(1 for m in matches if m.score >= thresholds.auto_dismiss_below)
+        results[key] = matches[: max(limit, min(in_band, WIDE_CANDIDATE_LIMIT))]
+    return MatchOutcome(results, errors, frozenset(truncated))
+
+
+def _apply_outcome(
+    snapshots: Sequence[dict[str, Any]], outcome: MatchOutcome | None, error: str | None
+) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """Her öznenin sonucunu anlık görüntüye işler; (görüntüler, taranamayanlar, kesilenler)."""
+    updated: list[dict[str, Any]] = []
+    failed: list[str] = []
+    truncated: list[str] = []
+    for snapshot in snapshots:
+        key = str(snapshot["key"])
+        state, reason = OUTCOME_OK, None
+        if outcome is None:
+            state, reason = OUTCOME_FAILED, error
+        elif key in outcome.errors or key not in outcome.results:
+            state = OUTCOME_FAILED
+            reason = outcome.errors.get(key, "Bu özne motora gönderilemedi.")
+        elif key in outcome.truncated:
+            state = OUTCOME_TRUNCATED
+            reason = f"{WIDE_CANDIDATE_LIMIT} adaydan fazlası var; tamamı gösterilemedi."
+        if state == OUTCOME_FAILED:
+            failed.append(str(snapshot["name"]))
+        elif state == OUTCOME_TRUNCATED:
+            truncated.append(str(snapshot["name"]))
+        updated.append({**snapshot, "outcome": state, "outcome_reason": reason})
+    return updated, failed, truncated
+
+
+async def _carry_decisions(
+    session: AsyncSession,
+    screening: Screening,
+    snapshots: Sequence[dict[str, Any]],
+    candidates: Sequence[MatchCandidate],
+) -> int:
+    """Aynı özne ve aynı liste kaydı için verilmiş insan kararını yeni satıra taşır."""
+    if screening.entity_id is None or not candidates:
+        return 0
+    book = await load_decisions(session, screening.entity_id)
+    by_key = identities_by_key(snapshots)
+    carried = 0
+    for candidate in candidates:
+        previous = book.find(candidate_identity(candidate, by_key), candidate.external_id)
+        if previous is None or not previous.applies_to(candidate.topics):
+            continue
+        source = previous.candidate
+        candidate.decision = source.decision
+        candidate.decided_automatically = False
+        candidate.reviewed_by_user_id = source.reviewed_by_user_id
+        candidate.reviewed_at = source.reviewed_at
+        candidate.review_note = source.review_note
+        candidate.carried_from_id = source.id
+        carried += 1
+    return carried
+
+
 async def _finalize(
     session: AsyncSession,
     screening: Screening,
     *,
-    results: dict[str, list[YenteMatch]] | None,
+    outcome: MatchOutcome | None,
     snapshots: Sequence[dict[str, Any]],
     thresholds: ScreeningThresholds,
     started_monotonic: float,
@@ -310,17 +448,23 @@ async def _finalize(
     error: str | None = None,
 ) -> Screening:
     """Sonuçları kalıcılaştırır, koşuyu kapatır ve denetim olayını yazar."""
-    candidate_count = 0
-    if results is not None:
+    snapshots, failed, truncated = _apply_outcome(snapshots, outcome, error)
+    screening.subjects = snapshots
+    candidates: list[MatchCandidate] = []
+    if outcome is not None:
         by_key = {str(snapshot["key"]): snapshot for snapshot in snapshots}
-        for key, matches in results.items():
+        for key, matches in outcome.results.items():
             snapshot = by_key.get(key)
             if snapshot is None:
                 # Motor tanımadığımız bir anahtar döndürdü: yut ama izle.
                 logger.warning("yente_bilinmeyen_sorgu_anahtari", key=key)
                 continue
+            seen: set[str] = set()
             for match in matches:
-                session.add(
+                if match.entity_id in seen:
+                    continue
+                seen.add(match.entity_id)
+                candidates.append(
                     _candidate_from_match(
                         tenant_id=screening.tenant_id,
                         screening_id=screening.id,
@@ -329,7 +473,17 @@ async def _finalize(
                         thresholds=thresholds,
                     )
                 )
-                candidate_count += 1
+    carried = await _carry_decisions(session, screening, snapshots, candidates)
+    session.add_all(candidates)
+    candidate_count = len(candidates)
+
+    # Denetim izi değiştirilemez: hata özetine kişi adı yazılmaz, sayı yazılır.
+    audit_error = error
+    if error is None and failed:
+        audit_error = f"Kısmi sonuç: {len(snapshots)} öznenin {len(failed)} tanesi taranamadı."
+        names = ", ".join(f"“{name}”" for name in failed[:5])
+        more = f" ve {len(failed) - 5} kişi daha" if len(failed) > 5 else ""
+        error = f"{audit_error} Taranamayan: {names}{more}. Bulunan adaylar korundu."
 
     screening.candidate_count = candidate_count
     screening.completed_at = datetime.now(UTC)
@@ -362,7 +516,10 @@ async def _finalize(
             "algorithm": screening.algorithm,
             "thresholds": screening.thresholds,
             "dataset_versions": screening.dataset_versions,
-            "error": error,
+            "unscreened_count": len(failed),
+            "truncated_count": len(truncated),
+            "carried_decisions": carried,
+            "error": audit_error,
         },
     )
     # E3.4: abone webhook'lara olay (aynı transaction, giden kutusu). Yük kişisel veri taşımaz.
@@ -377,6 +534,8 @@ async def _finalize(
             "entity_id": str(screening.entity_id) if screening.entity_id else None,
             "status": screening.status,
             "candidate_count": candidate_count,
+            "unscreened_count": len(failed),
+            "truncated_count": len(truncated),
             "flagged": summary.flagged,
             "sanction_hits": summary.sanction_hits,
             "pep_hits": summary.pep_hits,
@@ -406,6 +565,7 @@ async def run_screening(
     entity_id: uuid.UUID | None = None,
     retention_years: int = 5,
     limit: int = DEFAULT_CANDIDATE_LIMIT,
+    max_subjects: int = MAX_SUBJECTS_PER_RUN,
 ) -> Screening:
     """Bir taramayı uçtan uca çalıştırır (senkron yol; NFR < 30 sn).
 
@@ -424,20 +584,16 @@ async def run_screening(
         requested_by_user_id=requested_by_user_id,
         entity_id=entity_id,
         retention_years=retention_years,
+        max_subjects=max_subjects,
     )
     try:
-        results = await client.match(
-            queries,
-            cutoff=thresholds.candidate_cutoff,
-            threshold=thresholds.auto_flag_at,
-            limit=limit,
-        )
+        outcome = await match_subjects(client, queries, thresholds=thresholds, limit=limit)
     except YenteError as exc:
         logger.error("screening_motor_hatasi", screening_id=str(screening.id), error=str(exc))
         return await _finalize(
             session,
             screening,
-            results=None,
+            outcome=None,
             snapshots=snapshots,
             thresholds=thresholds,
             started_monotonic=started,
@@ -447,7 +603,7 @@ async def run_screening(
     return await _finalize(
         session,
         screening,
-        results=results,
+        outcome=outcome,
         snapshots=snapshots,
         thresholds=thresholds,
         started_monotonic=started,
@@ -511,18 +667,13 @@ async def run_existing_screening(
     await session.flush()
 
     try:
-        results = await client.match(
-            queries,
-            cutoff=thresholds.candidate_cutoff,
-            threshold=thresholds.auto_flag_at,
-            limit=limit,
-        )
+        outcome = await match_subjects(client, queries, thresholds=thresholds, limit=limit)
     except YenteError as exc:
         logger.error("derin_tarama_motor_hatasi", screening_id=str(screening.id), error=str(exc))
         return await _finalize(
             session,
             screening,
-            results=None,
+            outcome=None,
             snapshots=snapshots,
             thresholds=thresholds,
             started_monotonic=started,
@@ -532,12 +683,28 @@ async def run_existing_screening(
     return await _finalize(
         session,
         screening,
-        results=results,
+        outcome=outcome,
         snapshots=snapshots,
         thresholds=thresholds,
         started_monotonic=started,
         actor_role=actor_role,
         error=None,
+    )
+
+
+async def fail_screening(
+    session: AsyncSession, screening: Screening, *, error: str, actor_role: str | None = None
+) -> Screening:
+    """Hiç koşamayan taramayı kapatır: kayıt "sırada" beklemez, sonuçsuz olduğu görünür."""
+    return await _finalize(
+        session,
+        screening,
+        outcome=None,
+        snapshots=list(screening.subjects),
+        thresholds=ScreeningThresholds.from_mapping(dict(screening.thresholds)),
+        started_monotonic=time.monotonic(),
+        actor_role=actor_role,
+        error=error,
     )
 
 
@@ -618,6 +785,7 @@ async def decide_candidate(
     candidate.reviewed_by_user_id = actor_user_id
     candidate.reviewed_at = datetime.now(UTC)
     candidate.review_note = note
+    candidate.carried_from_id = None  # artık bu koşuda verilmiş bir karardır
     await session.flush()
 
     action = (

@@ -2,7 +2,9 @@
 
 ROADMAP: *"re-screen watched entities → structural diff vs. last confirmed results
 (new/changed/removed matches)"*. Aday kimliği ``(subject_key, external_id)`` çiftidir: aynı
-özne için aynı liste kaydı. Karşılaştırma, insanın önceki kararlarını hesaba katar:
+özne için aynı liste kaydı. ``subject_key`` koşu içi sıra (``s0``) değil, çağıranın verdiği
+konumdan bağımsız özne kimliğidir (``screening.decisions``). Karşılaştırma,
+insanın önceki kararlarını hesaba katar:
 
 * **Yeni eşleşme** — önceki koşuda olmayan ve motorun otomatik elemediği aday. Önceden
   insanın elediği bir aday yeniden gelirse "yeni" değildir (zaten karara bağlandı); bu,
@@ -89,14 +91,17 @@ def diff_candidates(
         if cand.auto_dismissed:
             continue
         old = prev.get(key)
-        if old is None:
+        if old is None or old.auto_dismissed:
+            # Eşik altında otomatik elenmiş aday insanın önüne hiç çıkmamıştı: skoru yükselip
+            # incelemeye düştüyse yenidir.
             out.items.append(
                 DiffItem(
                     "new_match",
                     cand.subject_name,
                     cand.external_id,
                     cand.caption,
-                    f"Yeni aday (skor {cand.score:.2f}"
+                    ("Yeni aday" if old is None else "Skoru yükselip incelemeye düşen aday")
+                    + f" (skor {cand.score:.2f}"
                     + (f"; konular: {', '.join(cand.topics)}" if cand.topics else "")
                     + ")",
                     topics_added=cand.topics,

@@ -14,7 +14,10 @@ durur ve her iki taraf da buradan import eder.
 
 Önek eşleşmesi bilinçlidir: ``sanction.linked`` (yaptırımlıya bağlı varlık) ve
 ``sanction.counter`` (karşı-yaptırım listesi) de yaptırım bağlamıdır ve gözden
-kaçırılmamalıdır — yanlış negatif bu üründeki tehlikeli hatadır.
+kaçırılmamalıdır — yanlış negatif bu üründeki tehlikeli hatadır. ``asset.frozen`` (FtM: "Frozen
+asset") da aynı kapsamdadır: malvarlığı dondurma kararı, MASAK açısından yaptırımın kendisidir.
+
+``poi`` (ilgili kişi) PEP **değildir**; konu etiketi ekranda görünür ama PEP sayacına girmez.
 """
 
 from __future__ import annotations
@@ -22,12 +25,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 SANCTION_TOPIC_PREFIX = "sanction"
+ASSET_FREEZE_TOPIC = "asset.frozen"
 PEP_TOPIC_PREFIX = "role.pep"
 
 
 def is_sanction_topic(topic: object) -> bool:
-    """Konu bir yaptırım bağlamını mı gösteriyor (``sanction*``)."""
-    return str(topic).startswith(SANCTION_TOPIC_PREFIX)
+    """Konu bir yaptırım bağlamını mı gösteriyor (``sanction*``, ``asset.frozen``)."""
+    text = str(topic)
+    return text == ASSET_FREEZE_TOPIC or text.startswith(SANCTION_TOPIC_PREFIX)
 
 
 def is_pep_topic(topic: object) -> bool:

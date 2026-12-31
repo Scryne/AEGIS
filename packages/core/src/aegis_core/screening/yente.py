@@ -19,7 +19,8 @@ düşmesi, yanlış negatif üretir — bu üründeki tehlikeli hata türü.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import TracebackType
@@ -28,6 +29,7 @@ from typing import Any, Self
 import httpx
 
 from aegis_core.logging import get_logger
+from aegis_core.screening.topics import has_pep_topic, has_sanction_topic
 
 logger = get_logger("aegis.screening.yente")
 
@@ -89,12 +91,31 @@ class YenteMatch:
     @property
     def is_sanctioned(self) -> bool:
         """Adayın konuları arasında yaptırım var mı."""
-        return any(topic.startswith("sanction") for topic in self.topics)
+        return has_sanction_topic(self.topics)
 
     @property
     def is_pep(self) -> bool:
         """Adayın konuları arasında siyasi nüfuz sahibi (PEP) var mı."""
-        return any(topic.startswith("role.pep") or topic == "poi" for topic in self.topics)
+        return has_pep_topic(self.topics)
+
+
+class MatchResults(dict[str, list[YenteMatch]]):
+    """``sorgu anahtarı → adaylar`` + hangi sorguların sonucu **eksik** (``errors``).
+
+    Boş liste "eşleşme yok" demektir; ``errors``ta görünen anahtar "bilmiyoruz" demektir.
+    İkisini aynı boş listeye indirmek, taranamayan kişiyi temiz gösterirdi.
+    """
+
+    def __init__(self, *args: Any, errors: Mapping[str, str] | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.errors: dict[str, str] = dict(errors or {})
+
+    def require(self, keys: Iterable[str]) -> Self:
+        """İstenen ama yanıtta hiç bulunmayan sorguları eksik olarak işaretler."""
+        for key in keys:
+            if key not in self:
+                self.errors.setdefault(key, "Motor bu özne için yanıt döndürmedi.")
+        return self
 
 
 @dataclass(frozen=True)
@@ -149,6 +170,10 @@ def _as_float(value: object, default: float = 0.0) -> float:
         except ValueError:
             return default
     return default
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _as_str_list(value: object) -> tuple[str, ...]:
@@ -241,39 +266,48 @@ def parse_match_entity(raw: Mapping[str, Any]) -> YenteMatch | None:
     )
 
 
-def parse_match_response(payload: Mapping[str, Any]) -> dict[str, list[YenteMatch]]:
+def parse_match_response(payload: Mapping[str, Any]) -> MatchResults:
     """``POST /match`` yanıtını ``sorgu anahtarı → adaylar`` sözlüğüne çevirir.
 
-    Adaylar skora göre azalan sıralanır. Bir sorgu hata döndürdüyse (``status`` 2xx
-    değil) o anahtar boş listeyle temsil edilir ve durum loglanır — diğer öznelerin
-    sonuçları bu yüzden atılmaz.
+    Adaylar skora göre azalan sıralanır. Bir sorgu hata döndürdüyse (``status`` 2xx değil),
+    biçimi bozuksa ya da bir adayı okunamadıysa anahtar ``errors``a yazılır: diğer öznelerin
+    sonuçları korunur, ama eksik özne "temiz" sayılmaz.
     """
     responses = payload.get("responses")
     if not isinstance(responses, Mapping):
         raise YenteError("yente yanıtında 'responses' alanı yok.")
 
-    parsed: dict[str, list[YenteMatch]] = {}
-    for key, response in responses.items():
+    parsed = MatchResults()
+    for raw_key, response in responses.items():
+        key = str(raw_key)
+        parsed[key] = []
         if not isinstance(response, Mapping):
-            parsed[str(key)] = []
+            parsed.errors[key] = "Motorun yanıtı okunamadı."
             continue
         status = response.get("status")
         if isinstance(status, int) and not 200 <= status < 300:
             logger.warning(
-                "yente_sorgu_hatasi", query=str(key), status=status, error=response.get("error")
+                "yente_sorgu_hatasi", query=key, status=status, error=response.get("error")
             )
-            parsed[str(key)] = []
+            parsed.errors[key] = f"Motor bu özne için hata döndürdü ({status})."
             continue
         results = response.get("results")
-        matches: list[YenteMatch] = []
-        if isinstance(results, Sequence):
-            for item in results:
-                if isinstance(item, Mapping):
-                    match = parse_match_entity(item)
-                    if match is not None:
-                        matches.append(match)
-        matches.sort(key=lambda item: item.score, reverse=True)
-        parsed[str(key)] = matches
+        if not isinstance(results, Sequence) or isinstance(results, str):
+            parsed.errors[key] = "Motorun yanıtında sonuç listesi yok."
+            continue
+        unreadable = 0
+        for item in results:
+            match = parse_match_entity(item) if isinstance(item, Mapping) else None
+            if match is None:
+                unreadable += 1
+                continue
+            if not _is_number(item.get("score")):
+                unreadable += 1  # skorsuz aday saklanır ama skoruna güvenilmez
+            parsed[key].append(match)
+        if unreadable:
+            logger.warning("yente_okunamayan_aday", query=key, count=unreadable)
+            parsed.errors[key] = f"Motorun döndürdüğü {unreadable} aday okunamadı."
+        parsed[key].sort(key=lambda item: item.score, reverse=True)
     return parsed
 
 
@@ -391,10 +425,10 @@ class YenteClient:
         cutoff: float,
         threshold: float,
         limit: int = 10,
-    ) -> dict[str, list[YenteMatch]]:
+    ) -> MatchResults:
         """Verilen özneleri veri kümesine karşı eşleştirir."""
         if not queries:
-            return {}
+            return MatchResults()
         payload = await self._request(
             "POST",
             f"/match/{self._dataset}",
@@ -403,7 +437,7 @@ class YenteClient:
                 algorithm=self._algorithm, cutoff=cutoff, threshold=threshold, limit=limit
             ),
         )
-        return parse_match_response(payload)
+        return parse_match_response(payload).require(query.key for query in queries)
 
     async def catalog(self) -> list[DatasetInfo]:
         """Veri kümesi kataloğunu (sürüm + son dışa aktarım) döndürür."""
@@ -485,10 +519,10 @@ class SyncYenteClient:
         cutoff: float,
         threshold: float,
         limit: int = 10,
-    ) -> dict[str, list[YenteMatch]]:
+    ) -> MatchResults:
         """Verilen özneleri veri kümesine karşı eşleştirir (senkron)."""
         if not queries:
-            return {}
+            return MatchResults()
         payload = self._request(
             "POST",
             f"/match/{self._dataset}",
@@ -497,7 +531,7 @@ class SyncYenteClient:
                 algorithm=self._algorithm, cutoff=cutoff, threshold=threshold, limit=limit
             ),
         )
-        return parse_match_response(payload)
+        return parse_match_response(payload).require(query.key for query in queries)
 
     def catalog(self) -> list[DatasetInfo]:
         """Veri kümesi kataloğunu döndürür (senkron)."""

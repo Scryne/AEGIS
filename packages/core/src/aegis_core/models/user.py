@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, String, text
+from sqlalchemy import Boolean, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from aegis_core.db.base import Base, TimestampMixin
@@ -16,6 +16,8 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "user_account"
+    # E-posta küçük harfle saklanır (``security.emails``); dizin bunu veritabanında da zorlar.
+    __table_args__ = (Index("uq_user_account_email_lower", text("lower(email)"), unique=True),)
 
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     full_name: Mapped[str | None] = mapped_column(String(255))

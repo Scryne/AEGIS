@@ -45,6 +45,7 @@ async def subjects_for_entity(session: AsyncSession, entity: Entity) -> list[Scr
             if role in {r.value for r in SubjectRole}
             else SubjectRole.OFFICER,
             country=item.country,
+            entity_id=item.id,
             identifiers=(
                 {"taxNumber": item.tax_number} if item.tax_number and role == "self" else {}
             ),

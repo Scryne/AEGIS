@@ -46,11 +46,15 @@ async def _run_all() -> dict[str, Any]:
         for tenant_id in tenant_ids:
             totals["tenants"] += 1
             try:
+                result = await monitoring_service.run_monitoring(
+                    monitoring_service.tenant_scope(factory, tenant_id),
+                    client,
+                    tenant_id=tenant_id,
+                    settings=settings,
+                    trigger="nightly",
+                )
                 async with factory() as session, session.begin():
                     await set_tenant_context(session, tenant_id)
-                    result = await monitoring_service.run_for_tenant(
-                        session, client, tenant_id=tenant_id, settings=settings, trigger="nightly"
-                    )
                     runs = await monitoring_service.latest_runs(session, limit=1)
                     sent = await monitoring_notify.deliver(
                         session,

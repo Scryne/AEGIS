@@ -49,7 +49,10 @@ class ScreeningStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
-    """yente erişilemedi/hata verdi. Sonuç YOK demektir — 'temiz' ile karıştırılmamalı."""
+    """Koşu tamamlanamadı: motor erişilemedi ya da öznelerin bir kısmı taranamadı.
+
+    Kısmi koşuda bulunan adaylar saklanır; hangi öznenin taranamadığı ``subjects`` içindeki
+    ``outcome`` alanındadır. 'Temiz' ile karıştırılmamalı."""
 
 
 class SubjectRole(StrEnum):
@@ -202,3 +205,6 @@ class MatchCandidate(UUIDPKMixin, TenantMixin, TimestampMixin, Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     """Eleme gerekçesi — MASAK denetiminde "neden elendi" sorusunun cevabı."""
+
+    carried_from_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    """Karar bu koşuda verilmediyse, taşındığı aday satırı (ADR-0020). Yeni karar sayılmaz."""

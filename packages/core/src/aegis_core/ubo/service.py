@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aegis_core.models import AuditAction, Entity, EntityStatus, RelationshipType
 from aegis_core.models.screening import Screening
 from aegis_core.models.ubo import UboComputation
+from aegis_core.retention import retention_deadline
 from aegis_core.services import audit as audit_service
 from aegis_core.ubo.compute import DEFAULT_THRESHOLD, Edge, EdgeKind, Node, UboResult, compute_ubo
 
@@ -157,7 +158,7 @@ async def compute_and_store(
         inputs=inputs,
         input_sha256=input_digest(inputs),
         computed_by_user_id=actor_user_id,
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(row)
     await session.flush()

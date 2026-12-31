@@ -20,20 +20,23 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegis_core.cases import service as case_service
 from aegis_core.config import Settings
+from aegis_core.db.tenant import set_tenant_context
 from aegis_core.logging import get_logger
 from aegis_core.models import (
     AlertStatus,
     AuditAction,
     Entity,
     EntityStatus,
-    MatchCandidate,
     MonitoringAlert,
     MonitoringRun,
     Screening,
@@ -43,7 +46,17 @@ from aegis_core.monitoring.diff import CandidateView, diff_candidates
 from aegis_core.monitoring.severity import RANK, Severity, alert_severity
 from aegis_core.reports import score_service
 from aegis_core.screening import service as screening_service
+from aegis_core.screening.decisions import (
+    DecisionBook,
+    SubjectIdentity,
+    candidate_identity,
+    identities_by_key,
+    load_decisions,
+    screened_identities,
+)
 from aegis_core.screening.entity_run import load_thresholds, subjects_for_entity
+from aegis_core.screening.thresholds import ScreeningThresholds
+from aegis_core.screening.topics import has_sanction_topic
 from aegis_core.screening.yente import YenteClient
 from aegis_core.services import audit as audit_service
 from aegis_core.webhooks import service as webhook_service
@@ -77,65 +90,90 @@ async def set_monitored(
     return entity
 
 
-async def _human_decisions(
-    session: AsyncSession, entity_id: uuid.UUID
-) -> dict[tuple[str, str], str]:
-    rows = await session.execute(
-        select(MatchCandidate.subject_key, MatchCandidate.external_id, MatchCandidate.decision)
-        .join(Screening, Screening.id == MatchCandidate.screening_id)
-        .where(
-            Screening.entity_id == entity_id,
-            MatchCandidate.decided_automatically.is_(False),
-            MatchCandidate.decision != "pending",
-        )
-        .order_by(MatchCandidate.reviewed_at.asc().nulls_first())
-    )
-    return {(key, ext): decision for key, ext, decision in rows}
+# Bir öznenin son sonucunu ararken geriye bakılan koşu sayısı (kısmi koşular dahil).
+BASELINE_RUNS = 20
 
 
 async def _views(
-    session: AsyncSession, screening_id: uuid.UUID, decisions: dict[tuple[str, str], str] | None
+    session: AsyncSession,
+    screening: Screening,
+    *,
+    subjects: Sequence[SubjectIdentity],
+    decisions: DecisionBook | None = None,
 ) -> list[CandidateView]:
-    candidates = await screening_service.list_candidates(session, screening_id)
+    """Koşunun adayları, konumdan bağımsız özne kimliğiyle.
+
+    ``subjects`` bugünkü koşunun özneleridir: eski aday, uyumlu olduğu bugünkü öznenin
+    anahtarını alır. Bugün taranmayan özneye ait eski adaylar karşılaştırmaya girmez;
+    yöneticinin ayrılması liste değişikliği değildir.
+    """
+    by_key = identities_by_key(screening.subjects)
     views = []
-    for c in candidates:
-        decision = c.decision
-        if decisions is not None and (c.subject_key, c.external_id) in decisions:
-            decision = decisions[(c.subject_key, c.external_id)]
+    for c in await screening_service.list_candidates(session, screening.id):
+        identity = candidate_identity(c, by_key)
+        current = next((s for s in subjects if s.compatible(identity)), None)
+        if current is None:
+            continue
+        decision, automatic = c.decision, c.decided_automatically
+        human = decisions.find(identity, c.external_id) if decisions else None
+        if human is not None:
+            decision, automatic = human.candidate.decision, False
         views.append(
             CandidateView(
-                subject_key=c.subject_key,
+                subject_key=current.key,
                 subject_name=c.subject_name,
                 external_id=c.external_id,
                 caption=c.caption,
                 score=c.score,
                 topics=tuple(c.topics or ()),
                 decision=decision,
-                decided_automatically=c.decided_automatically,
+                decided_automatically=automatic,
             )
         )
     return views
 
 
-async def _previous_completed(session: AsyncSession, entity_id: uuid.UUID) -> Screening | None:
-    """Bu koşudan önceki son tamamlanmış koşu (yeni koşu başlamadan okunur)."""
-    row: Screening | None = await session.scalar(
+async def _recent_runs(session: AsyncSession, entity_id: uuid.UUID) -> list[Screening]:
+    rows = await session.scalars(
         select(Screening)
         .where(
             Screening.entity_id == entity_id,
-            Screening.status == ScreeningStatus.COMPLETED.value,
+            Screening.status.in_((ScreeningStatus.COMPLETED.value, ScreeningStatus.FAILED.value)),
         )
         .order_by(Screening.created_at.desc(), Screening.id.desc())
-        .limit(1)
+        .limit(BASELINE_RUNS)
     )
-    return row
+    return list(rows)
 
 
-class _Unavailable:
-    """Varlık taranamadı: temiz sonuçtan ayrı tutulur, koşu kaydına yazılır."""
+async def _previous_state(
+    session: AsyncSession,
+    runs: Sequence[Screening],
+    subjects: Sequence[SubjectIdentity],
+    decisions: DecisionBook,
+) -> tuple[list[CandidateView], Screening | None]:
+    """Her öznenin **sonuç alınan son** koşusundaki adaylar; (adaylar, en yeni koşu)."""
+    remaining = list(subjects)
+    views: list[CandidateView] = []
+    newest: Screening | None = None
+    for run in runs:
+        if not remaining:
+            break
+        seen = screened_identities(run)
+        here = [s for s in remaining if any(s.compatible(i) for i in seen)]
+        if not here:
+            continue
+        newest = newest or run
+        views += await _views(session, run, subjects=here, decisions=decisions)
+        remaining = [s for s in remaining if s not in here]
+    return views, newest
 
 
-UNAVAILABLE = _Unavailable()
+@dataclass(frozen=True)
+class MonitorOutcome:
+    alert: MonitoringAlert | None = None
+    failure: str | None = None
+    """Sonuç hiç ya da kısmen alınamadı: temiz sonuçtan ayrı tutulur, koşu kaydına yazılır."""
 
 
 async def monitor_entity(
@@ -145,9 +183,15 @@ async def monitor_entity(
     tenant_id: uuid.UUID,
     entity: Entity,
     settings: Settings,
-) -> MonitoringAlert | _Unavailable | None:
+) -> MonitorOutcome:
     """Varlığı yeniden tarar; önceki koşuya göre önemli fark varsa alarm yazar."""
-    previous = await _previous_completed(session, entity.id)
+    # Elle koşu ile gece koşusu aynı varlıkta çakışırsa ikincisi birinciyi bekler; yoksa ikisi
+    # de aynı eski koşuyla karşılaştırıp aynı alarmı iki kez yazardı.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"aegis.monitor:{entity.id}"},
+    )
+    earlier = await _recent_runs(session, entity.id)
     screening = await screening_service.run_screening(
         session,
         client,
@@ -161,29 +205,45 @@ async def monitor_entity(
         entity_id=entity.id,
         retention_years=settings.document_retention_years,
         limit=settings.screening_candidate_limit,
+        max_subjects=screening_service.MAX_ENTITY_SUBJECTS,
     )
+    screened = screened_identities(screening)
+    failure = None
     if screening.status != ScreeningStatus.COMPLETED.value:
         logger.warning("izleme_taramasi_basarisiz", entity_id=str(entity.id))
         # Sonuç YOK temiz demek değildir. Hata fırlatılmaz: başarısız tarama kaydı ve
         # denetim olayı savepoint geri alınınca kaybolurdu.
-        return UNAVAILABLE
-    if previous is None:
-        logger.info("izleme_taban_koşusu", entity_id=str(entity.id))
-        return None  # ilk koşu taban çizgisidir; karşılaştıracak bir şey yok
+        failure = (
+            f"{len(screening.subjects) - len(screened)} özne taranamadı; onlar için sonuç yok."
+            if screened
+            else "Tarama motoruna ulaşılamadı; sonuç yok."
+        )
+        if not screened:
+            return MonitorOutcome(failure=failure)
 
-    decisions = await _human_decisions(session, entity.id)
-    diff = diff_candidates(
-        await _views(session, previous.id, decisions), await _views(session, screening.id, None)
-    )
+    decisions = await load_decisions(session, entity.id)
+    before_views, previous = await _previous_state(session, earlier, screened, decisions)
+    current_views = await _views(session, screening, subjects=screened)
+    if previous is None:
+        # İlk koşu taban çizgisidir ve sıradan adaylar için alarm üretmez; ama izleme açıldığı
+        # anda duran bir yaptırım ya da yüksek skorlu aday sessiz kalamaz.
+        logger.info("izleme_taban_kosusu", entity_id=str(entity.id))
+        thresholds = ScreeningThresholds.from_mapping(dict(screening.thresholds))
+        current_views = [
+            v
+            for v in current_views
+            if v.score >= thresholds.auto_flag_at or has_sanction_topic(v.topics)
+        ]
+    diff = diff_candidates(before_views, current_views)
     if not diff.material:
-        return None
+        return MonitorOutcome(failure=failure)
     diff_dict = diff.to_dict()
     severity = alert_severity(diff_dict["items"])
     alert = MonitoringAlert(
         tenant_id=tenant_id,
         entity_id=entity.id,
         screening_id=screening.id,
-        previous_screening_id=previous.id,
+        previous_screening_id=previous.id if previous else None,
         diff=diff_dict,
         status=AlertStatus.OPEN.value,
         severity=severity.value,
@@ -200,7 +260,7 @@ async def monitor_entity(
         payload={
             "entity_id": str(entity.id),
             "screening_id": str(screening.id),
-            "previous_screening_id": str(previous.id),
+            "previous_screening_id": str(previous.id) if previous else None,
             "kinds": sorted({i.kind for i in diff.items}),
             "severity": severity.value,
         },
@@ -245,7 +305,7 @@ async def monitor_entity(
         },
     )
     await session.flush()
-    return alert
+    return MonitorOutcome(alert=alert, failure=failure)
 
 
 async def monitored_entities(session: AsyncSession) -> list[Entity]:
@@ -274,30 +334,75 @@ async def _recently_checked(
     return found is not None
 
 
+type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+"""Bir işin yürüyeceği, çıkışta kalıcılaşan oturum."""
+
+
+def tenant_scope(factory: async_sessionmaker[AsyncSession], tenant_id: uuid.UUID) -> SessionScope:
+    """Her girişte kiracı bağlamlı **ayrı** işlem açar.
+
+    Bütün varlıklar tek işlemde taransaydı ilk denetim olayının aldığı zincir kilidi koşunun
+    sonuna kadar tutulur, kiracının diğer bütün yazımları o süre boyunca beklerdi; koşunun
+    sonundaki bir hata da gecenin tamamını geri alırdı.
+    """
+
+    @asynccontextmanager
+    async def scope() -> AsyncIterator[AsyncSession]:
+        async with factory() as session, session.begin():
+            await set_tenant_context(session, tenant_id)
+            yield session
+
+    return scope
+
+
+def _nested_scope(session: AsyncSession) -> SessionScope:
+    @asynccontextmanager
+    async def scope() -> AsyncIterator[AsyncSession]:
+        async with session.begin_nested():
+            yield session
+
+    return scope
+
+
 async def _attempt(
-    session: AsyncSession,
+    scope: SessionScope,
     client: YenteClient,
     *,
     tenant_id: uuid.UUID,
-    entity: Entity,
+    entity_id: uuid.UUID,
     settings: Settings,
 ) -> tuple[bool, str | None]:
     """Tek varlık, tek deneme: (alarm üretti mi, hata nedeni)."""
     try:
-        async with session.begin_nested():
-            alert = await monitor_entity(
+        async with scope() as session:
+            entity = await session.get(Entity, entity_id)
+            if entity is None or not entity.monitored:
+                return False, None  # koşu sürerken izlemeden çıkarıldı
+            outcome = await monitor_entity(
                 session, client, tenant_id=tenant_id, entity=entity, settings=settings
             )
-        if isinstance(alert, _Unavailable):
-            return False, "Tarama motoruna ulaşılamadı; sonuç yok."
-        return alert is not None, None
+        return outcome.alert is not None, outcome.failure
     except Exception:  # bir varlığın hatası diğerlerini durdurmaz
-        logger.exception("izleme_varlik_hatasi", entity_id=str(entity.id))
+        logger.exception("izleme_varlik_hatasi", entity_id=str(entity_id))
         return False, "Beklenmeyen hata; ayrıntı sunucu kaydında."
 
 
 async def run_for_tenant(
     session: AsyncSession,
+    client: YenteClient,
+    *,
+    tenant_id: uuid.UUID,
+    settings: Settings,
+    trigger: str = "manual",
+) -> dict[str, int]:
+    """``run_monitoring``in çağıranın işlemi içinde yürüyen biçimi (varlık başına savepoint)."""
+    return await run_monitoring(
+        _nested_scope(session), client, tenant_id=tenant_id, settings=settings, trigger=trigger
+    )
+
+
+async def run_monitoring(
+    scope: SessionScope,
     client: YenteClient,
     *,
     tenant_id: uuid.UUID,
@@ -314,51 +419,54 @@ async def run_for_tenant(
     clock = time.monotonic()
     since = started - timedelta(hours=settings.monitoring_recheck_after_hours)
     checked = alerts = skipped = 0
-    pending: list[tuple[Entity, str]] = []
-    for entity in await monitored_entities(session):
-        if trigger == "nightly" and await _recently_checked(session, entity.id, since=since):
-            skipped += 1
-            continue
+    pending: list[tuple[uuid.UUID, str]] = []
+    async with scope() as session:
+        watched = [(e.id, e.name) for e in await monitored_entities(session)]
+    for entity_id, name in watched:
+        if trigger == "nightly":
+            async with scope() as session:
+                recent = await _recently_checked(session, entity_id, since=since)
+            if recent:
+                skipped += 1
+                continue
         checked += 1
         raised, reason = await _attempt(
-            session, client, tenant_id=tenant_id, entity=entity, settings=settings
+            scope, client, tenant_id=tenant_id, entity_id=entity_id, settings=settings
         )
         alerts += int(raised)
         if reason is not None:
-            pending.append((entity, reason))
+            pending.append((entity_id, name))
     first_pass_ms = int((time.monotonic() - clock) * 1000)
 
     retried = len(pending)
     failures: list[dict[str, str]] = []
-    for entity, _first_reason in pending:
+    for entity_id, name in pending:
         raised, reason = await _attempt(
-            session, client, tenant_id=tenant_id, entity=entity, settings=settings
+            scope, client, tenant_id=tenant_id, entity_id=entity_id, settings=settings
         )
         alerts += int(raised)
         if reason is not None:
-            failures.append(
-                {"entity_id": str(entity.id), "entity_name": entity.name, "reason": reason}
-            )
+            failures.append({"entity_id": str(entity_id), "entity_name": name, "reason": reason})
 
     finished = datetime.now(UTC)
     duration_ms = int((time.monotonic() - clock) * 1000)
-    session.add(
-        MonitoringRun(
-            tenant_id=tenant_id,
-            trigger=trigger,
-            started_at=started,
-            finished_at=finished,
-            duration_ms=duration_ms,
-            checked=checked,
-            skipped=skipped,
-            alerts=alerts,
-            failed=len(failures),
-            retried=retried,
-            failures=failures,
-            stages={"first_pass_ms": first_pass_ms, "retry_ms": duration_ms - first_pass_ms},
+    async with scope() as session:
+        session.add(
+            MonitoringRun(
+                tenant_id=tenant_id,
+                trigger=trigger,
+                started_at=started,
+                finished_at=finished,
+                duration_ms=duration_ms,
+                checked=checked,
+                skipped=skipped,
+                alerts=alerts,
+                failed=len(failures),
+                retried=retried,
+                failures=failures,
+                stages={"first_pass_ms": first_pass_ms, "retry_ms": duration_ms - first_pass_ms},
+            )
         )
-    )
-    await session.flush()
     logger.info(
         "izleme_kosusu",
         tenant_id=str(tenant_id),

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +45,7 @@ from aegis_core.models import (
     SourceType,
 )
 from aegis_core.models.entity import NATIONAL_ID_DOMAIN
+from aegis_core.retention import retention_deadline
 from aegis_core.security.encryption import blind_index, get_secret_box
 from aegis_core.services import audit as audit_service
 
@@ -169,7 +170,7 @@ async def create_document(
             if doc_type.value in EXTRACTABLE_TYPES
             else ExtractionStatus.SKIPPED.value
         ),
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(document)
     await session.flush()

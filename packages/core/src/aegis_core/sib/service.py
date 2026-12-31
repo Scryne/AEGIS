@@ -13,7 +13,7 @@ Her değiştiren eylem tam bir denetim olayı yazar (Invariant 2); dışa aktarm
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Text, func, select, text, type_coerce
@@ -24,6 +24,7 @@ from aegis_core.logging import get_logger
 from aegis_core.models import AuditAction, Entity, Organization, SibDraft, SibStatus
 from aegis_core.models.entity import EntitySchema
 from aegis_core.reports.dossier import build_dossier
+from aegis_core.retention import retention_deadline
 from aegis_core.security.encryption import DecryptionError, get_secret_box
 from aegis_core.services.audit import record_event
 from aegis_core.sib.form import (
@@ -196,7 +197,7 @@ async def olustur(
         guide_version=REHBER["kod"],
         created_by_user_id=actor_user_id,
         updated_by_user_id=actor_user_id,
-        retention_until=simdi + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years, start=simdi),
     )
     session.add(taslak)
     await session.flush()

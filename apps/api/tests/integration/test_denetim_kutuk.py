@@ -471,3 +471,28 @@ def test_panel_sayaclari_guncel_kosulardan_gelir(api_client: TestClient) -> None
         }
         api.call("POST", "/screenings", 201, json=body)
     assert overview() == (0, 3, 3)
+
+
+# ── Liste sınırları ──────────────────────────────────────────────────────────
+
+
+def test_listeler_sinirda_sessizce_kesilmez(api_client: TestClient) -> None:
+    """Sınırı aşan liste toplamını söyler ve kalanına ``offset`` ile ulaşılır."""
+    api = Api(api_client, "listesinir")
+    company = api.entity("Liste Sınırı A.Ş.")
+    for number in range(3):
+        body = {"entity_id": company, "title": f"Konu {number}", "severity": "info"}
+        api.call("POST", "/cases", 201, json=body)
+        api.call("POST", f"/entities/{company}/sib-drafts", 201)
+        file = (f"liste-{number}.csv", f"unvan\nListe Satırı {number} Ltd.\n".encode(), "text/csv")
+        api.call(
+            "POST", "/batches", 201, files={"file": file}, data={"mapping": '{"name": "unvan"}'}
+        )
+
+    for path in ("/cases", "/sib-drafts", "/batches"):
+        pages = [api.call("GET", f"{path}?limit=2&offset={offset}", 200) for offset in (0, 2)]
+        assert [page["total"] for page in pages] == [3, 3], path
+        seen = [item["id"] for page in pages for item in page["items"]]
+        assert len(seen) == len(set(seen)) == 3, path
+    assert api.call("GET", "/cases?overdue=true", 200)["total"] == 0
+    assert api.call("GET", "/monitoring/alerts", 200)["total"] == 0

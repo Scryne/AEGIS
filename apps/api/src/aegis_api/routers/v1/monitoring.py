@@ -77,6 +77,8 @@ class AlertResponse(BaseModel):
 
 class AlertListResponse(BaseModel):
     items: list[AlertResponse]
+    # Süzgece uyan toplam; `items` yalnız istenen sayfadır.
+    total: int
     open_count: int
 
 
@@ -149,13 +151,20 @@ async def alerts(
     entity_id: uuid.UUID | None = None,
     severity: Annotated[str | None, Query(pattern="^(critical|high|info)$")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AlertListResponse:
     """İzleme alarmları (en yeni üstte); derece ve vaka bağlantısıyla."""
-    rows = await monitoring_service.list_alerts(
-        session, status=status_filter, entity_id=entity_id, limit=limit, severity=severity
+    rows, total = await monitoring_service.list_alerts(
+        session,
+        status=status_filter,
+        entity_id=entity_id,
+        limit=limit,
+        offset=offset,
+        severity=severity,
     )
     return AlertListResponse(
         items=[await _alert_response(session, r) for r in rows],
+        total=total,
         open_count=await monitoring_service.count_open(session),
     )
 

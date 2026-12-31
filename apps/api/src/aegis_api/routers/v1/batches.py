@@ -72,6 +72,7 @@ class BatchResponse(BaseModel):
 
 class BatchListResponse(BaseModel):
     items: list[BatchResponse]
+    total: int
 
 
 class RowResponse(BaseModel):
@@ -262,13 +263,18 @@ async def list_batches(
     _principal: PrincipalDep,
     session: TenantSessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> BatchListResponse:
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     rows = await session.scalars(
-        select(ScreeningBatch).order_by(ScreeningBatch.created_at.desc()).limit(limit)
+        select(ScreeningBatch)
+        .order_by(ScreeningBatch.created_at.desc(), ScreeningBatch.id)
+        .limit(limit)
+        .offset(offset)
     )
-    return BatchListResponse(items=[await _response(session, b) for b in rows])
+    total = await session.scalar(select(func.count()).select_from(ScreeningBatch))
+    return BatchListResponse(items=[await _response(session, b) for b in rows], total=total or 0)
 
 
 @router.get("/{batch_id}", response_model=BatchResponse)

@@ -335,19 +335,23 @@ async def iptal_et(
 
 
 async def listele(
-    session: AsyncSession, *, entity_id: uuid.UUID | None = None, limit: int = 100
-) -> list[tuple[SibDraft, str]]:
+    session: AsyncSession, *, entity_id: uuid.UUID | None = None, limit: int = 100, offset: int = 0
+) -> tuple[list[tuple[SibDraft, str]], int]:
     # Form satır satır çözülür (ozetler): okunamayan tek taslak listeyi düşürmesin.
     sorgu = (
         select(SibDraft, Entity.name)
         .options(defer(SibDraft.form_encrypted))
         .join(Entity, Entity.id == SibDraft.entity_id)
-        .order_by(SibDraft.updated_at.desc())
+        .order_by(SibDraft.updated_at.desc(), SibDraft.id)
         .limit(limit)
+        .offset(offset)
     )
+    sayim = select(func.count()).select_from(SibDraft)
     if entity_id is not None:
         sorgu = sorgu.where(SibDraft.entity_id == entity_id)
-    return [(t, ad) for t, ad in (await session.execute(sorgu)).all()]
+        sayim = sayim.where(SibDraft.entity_id == entity_id)
+    satirlar = [(t, ad) for t, ad in (await session.execute(sorgu)).all()]
+    return satirlar, int(await session.scalar(sayim) or 0)
 
 
 async def ozetler(

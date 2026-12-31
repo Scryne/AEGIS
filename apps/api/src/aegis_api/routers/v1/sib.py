@@ -48,6 +48,8 @@ class SibOzet(BaseModel):
 
 class SibListe(BaseModel):
     items: list[SibOzet]
+    # Süzgece uyan toplam; `items` yalnız istenen sayfadır.
+    total: int
 
 
 class SibDetay(SibOzet):
@@ -154,8 +156,11 @@ async def listele(
     session: TenantSessionDep,
     entity_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SibListe:
-    satirlar = await sib_service.listele(session, entity_id=entity_id, limit=limit)
+    satirlar, toplam = await sib_service.listele(
+        session, entity_id=entity_id, limit=limit, offset=offset
+    )
     ozetler = await sib_service.ozetler(session, satirlar)
     # Çözülemeyen taslak listeyi düşürmez; ilk tespit denetim izine bir kez düşer.
     await audit_service.record_unreadable(
@@ -167,7 +172,7 @@ async def listele(
         actor_user_id=principal.user_id,
         actor_role=principal.role.value,
     )
-    return SibListe(items=[SibOzet(**o) for o in ozetler])
+    return SibListe(items=[SibOzet(**o) for o in ozetler], total=toplam)
 
 
 @router.get("/sib-drafts/{draft_id}", response_model=SibDetay)

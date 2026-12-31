@@ -86,6 +86,8 @@ class CaseResponse(BaseModel):
 
 class CaseListResponse(BaseModel):
     items: list[CaseResponse]
+    # Süzgece uyan toplam; `items` yalnız istenen sayfadır.
+    total: int
     summary: CaseSummary
 
 
@@ -277,19 +279,22 @@ async def list_cases(
     overdue: bool = False,
     entity_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CaseListResponse:
     """Vaka kuyruğu: son tarihe göre (en acil üstte) ve rol başına özet sayılar."""
-    rows = await case_service.list_cases(
+    rows, total = await case_service.list_cases(
         session,
         statuses=STATUS_FILTERS[status_filter],
         assignee=principal.user_id if mine else None,
         entity_id=entity_id,
         overdue_only=overdue,
         limit=limit,
+        offset=offset,
     )
     summary = await case_service.summary(session, user_id=principal.user_id)
     return CaseListResponse(
         items=[await _case_response(session, r) for r in rows],
+        total=total,
         summary=CaseSummary(**summary),
     )
 

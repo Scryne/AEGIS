@@ -373,8 +373,10 @@ async def list_cases(
     entity_id: uuid.UUID | None,
     overdue_only: bool,
     limit: int,
+    offset: int = 0,
     now: datetime | None = None,
-) -> list[ComplianceCase]:
+) -> tuple[list[ComplianceCase], int]:
+    """Süzgece uyan vakaların bir sayfası ve süzgecin toplamı."""
     query = select(ComplianceCase)
     if statuses:
         query = query.where(ComplianceCase.status.in_(statuses))
@@ -387,8 +389,11 @@ async def list_cases(
             ComplianceCase.status.in_([s.value for s in lifecycle.OPEN_STATUSES]),
             ComplianceCase.due_at < (now or _now()),
         )
-    query = query.order_by(ComplianceCase.due_at.asc().nulls_last(), ComplianceCase.created_at)
-    return list(await session.scalars(query.limit(limit)))
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    query = query.order_by(
+        ComplianceCase.due_at.asc().nulls_last(), ComplianceCase.created_at, ComplianceCase.id
+    )
+    return list(await session.scalars(query.limit(limit).offset(offset))), int(total or 0)
 
 
 async def summary(

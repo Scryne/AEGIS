@@ -501,16 +501,20 @@ async def list_alerts(
     status: str | None,
     entity_id: uuid.UUID | None,
     limit: int,
+    offset: int = 0,
     severity: str | None = None,
-) -> list[MonitoringAlert]:
-    query = select(MonitoringAlert).order_by(MonitoringAlert.created_at.desc()).limit(limit)
+) -> tuple[list[MonitoringAlert], int]:
+    """Süzgece uyan alarmların bir sayfası ve süzgecin toplamı."""
+    query = select(MonitoringAlert)
     if status:
         query = query.where(MonitoringAlert.status == status)
     if severity:
         query = query.where(MonitoringAlert.severity == severity)
     if entity_id:
         query = query.where(MonitoringAlert.entity_id == entity_id)
-    return list(await session.scalars(query))
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    query = query.order_by(MonitoringAlert.created_at.desc(), MonitoringAlert.id)
+    return list(await session.scalars(query.limit(limit).offset(offset))), int(total or 0)
 
 
 async def count_open(session: AsyncSession) -> int:

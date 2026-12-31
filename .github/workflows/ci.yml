@@ -158,9 +158,13 @@ jobs:
         # Eskiden `|| true` ile hiç kırılmıyordu; 2026-09-26'da cryptography + pypdf'te 5 açık
         # sessizce birikmişti. Kilitli sürümler dışa aktarılır, çözümleme yapılmaz.
         run: |
-          uv export --frozen --no-dev --no-emit-workspace -o /tmp/req.txt \
-            || uv export --frozen --no-dev -o /tmp/req.txt
-          uvx pip-audit -r /tmp/req.txt --disable-pip --no-deps
+          uv export --frozen --no-dev --group extraction --no-emit-workspace -o /tmp/req.txt
+          # Düzeltmesi yayımlanmamış ve bizde çalışmayan kodda olan açıklar tek tek, gerekçesiyle
+          # yazılır (docs/denetim-2026-12-30.md, "Bağımlılıklar"). Listede düzeltme çıkınca satır
+          # silinir: aşağıdaki sürüm denetimi bunu kendisi hatırlatır.
+          grep -q '^pillow==13.0.0' /tmp/req.txt || { echo 'pillow yükseldi: CVE-2026-137940 istisnasını kaldırın'; exit 1; }
+          uvx pip-audit -r /tmp/req.txt --disable-pip --no-deps \
+            --ignore-vuln CVE-2026-137940
 
   deploy-files:
     name: Dağıtım dosyaları — compose · Caddyfile · shellcheck

@@ -893,6 +893,30 @@
           }
         },
         {
+          "name": "Document Content",
+          "request": {
+            "description": "Belgenin kendisini indirir (depo dışarıya kapalı kurulumda da çalışır).",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                ":document_id",
+                "content"
+              ],
+              "raw": "{{baseUrl}}/documents/:document_id/content"
+            }
+          }
+        },
+        {
           "name": "Download Document",
           "request": {
             "description": "Belge için kısa ömürlü imzalı indirme bağlantısı üretir.",
@@ -1692,6 +1716,114 @@
               "raw": "{{baseUrl}}/members"
             }
           }
+        },
+        {
+          "name": "Invite Member",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"\",\n  \"role\": \"\"\n}"
+            },
+            "description": "Ekibe yeni üye davet eder (yalnız sahip). Üyelik, davet ve denetim olayı atomiktir.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "members"
+              ],
+              "raw": "{{baseUrl}}/members"
+            }
+          }
+        },
+        {
+          "name": "Change Member Role",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"\"\n}"
+            },
+            "description": "Üyenin rolünü değiştirir (yalnız sahip). Son sahip düşürülemez.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "members",
+                ":user_id"
+              ],
+              "raw": "{{baseUrl}}/members/:user_id"
+            }
+          }
+        },
+        {
+          "name": "Remove Member",
+          "request": {
+            "description": "Üyeyi kurumdan çıkarır (yalnız sahip). Son sahip çıkarılamaz.\n\nHesap silinmez: denetim izi, vaka ve karar kayıtları kişiye bağlı kalır. Üyelik silinir,\nkişinin elindeki erişim/yenileme jetonları hemen geçersiz olur (``session_revocation``).",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "DELETE",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "members",
+                ":user_id"
+              ],
+              "raw": "{{baseUrl}}/members/:user_id"
+            }
+          }
+        },
+        {
+          "name": "Resend Invite",
+          "request": {
+            "description": "Daveti yeniden üretir (bağlantı kaybolduysa / süresi dolduysa). Yalnız parolası\nhenüz belirlenmemiş üye için; etkin hesabın parolası bu yolla sıfırlanamaz.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "members",
+                ":user_id",
+                "invite"
+              ],
+              "raw": "{{baseUrl}}/members/:user_id/invite"
+            }
+          }
         }
       ],
       "name": "members"
@@ -1787,6 +1919,60 @@
           }
         },
         {
+          "name": "Get Notifications",
+          "request": {
+            "description": "Get Notifications",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "monitoring",
+                "notifications"
+              ],
+              "raw": "{{baseUrl}}/monitoring/notifications"
+            }
+          }
+        },
+        {
+          "name": "Put Notifications",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"critical\": \"\",\n  \"high\": \"\",\n  \"info\": \"\",\n  \"roles\": [\n    \"\"\n  ]\n}"
+            },
+            "description": "Yönlendirme tercihini kaydeder; değişiklik denetim izine yazılır.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "method": "PUT",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "monitoring",
+                "notifications"
+              ],
+              "raw": "{{baseUrl}}/monitoring/notifications"
+            }
+          }
+        },
+        {
           "name": "Run Now",
           "request": {
             "description": "İzlenen tüm varlıkları şimdi yeniden tarar (gece görevinin aynısı).",
@@ -1806,6 +1992,29 @@
                 "run"
               ],
               "raw": "{{baseUrl}}/monitoring/run"
+            }
+          }
+        },
+        {
+          "name": "Runs",
+          "request": {
+            "description": "Son koşular. Taranamayan varlıklar burada görünür: sonuç YOK, temiz değil.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "monitoring",
+                "runs"
+              ],
+              "raw": "{{baseUrl}}/monitoring/runs"
             }
           }
         }
@@ -2016,6 +2225,30 @@
           }
         },
         {
+          "name": "Report Content",
+          "request": {
+            "description": "Raporun kendisini indirir; içerik kayıttaki sha256 ile doğrulanır.",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                ":report_id",
+                "content"
+              ],
+              "raw": "{{baseUrl}}/reports/:report_id/content"
+            }
+          }
+        },
+        {
           "name": "Download Report",
           "request": {
             "description": "Rapor için kısa ömürlü imzalı indirme bağlantısı üretir.\n\n``sha256`` birlikte döner: indirilen dosyanın kayıtla aynı olduğu doğrulanabilir.",
@@ -2153,7 +2386,7 @@
         {
           "name": "Screen Entity",
           "request": {
-            "description": "Kütükteki bir varlığı **bağlı kişileriyle birlikte** tarar (E1.3 × E1.4).\n\nROADMAP E1.3: *\"yente match (entity + directors/UBOs)\"*. Özneler kütükten okunur:\nşirketin kendisi + ona bağlı yönetici/ortak/UBO kayıtları. Böylece kullanıcı adları\nyeniden yazmaz ve tarama, dosyada kayıtlı olanla birebir aynı kişiler üzerinde koşar.\n\nKimlik numaraları kütükte şifrelidir ve buradan yente'ye **gönderilmez**: eşleştirme\nad üzerinden yapılır (yaptırım listeleri TCKN taşımaz).",
+            "description": "Kütükteki bir varlığı **bağlı kişileriyle birlikte** tarar (E1.3 × E1.4).\n\nROADMAP E1.3: *\"yente match (entity + directors/UBOs)\"*. Özneler kütükten okunur:\nşirketin kendisi + ona bağlı yönetici/ortak/UBO kayıtları. Böylece kullanıcı adları\nyeniden yazmaz ve tarama, dosyada kayıtlı olanla birebir aynı kişiler üzerinde koşar.\n\nKimlik numaraları kütükte şifrelidir ve buradan yente'ye **gönderilmez**: eşleştirme\nad üzerinden yapılır (yaptırım listeleri TCKN taşımaz).\n\n``screening_sync_subject_limit``ten kalabalık dosya kuyruğa alınır: yanıt **202** ve\n``status: queued``; sonuç ``GET /screenings/{id}`` ile okunur.",
             "header": [
               {
                 "key": "X-API-Key",

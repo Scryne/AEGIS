@@ -1020,6 +1020,7 @@
           "gazette_issue_number": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -1031,6 +1032,8 @@
           "gazette_url": {
             "anyOf": [
               {
+                "maxLength": 800,
+                "pattern": "^(https?://\\S+)?$",
                 "type": "string"
               },
               {
@@ -2265,6 +2268,13 @@
             "title": "Extraction Status",
             "type": "string"
           },
+          "extraction_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extraction Warnings",
+            "type": "array"
+          },
           "filename": {
             "title": "Filename",
             "type": "string"
@@ -2316,6 +2326,7 @@
           "source_ref",
           "extraction_status",
           "extraction_error",
+          "extraction_warnings",
           "extraction_engine",
           "page_count",
           "extracted_at",
@@ -3469,6 +3480,7 @@
             "type": "string"
           },
           "password": {
+            "maxLength": 1024,
             "title": "Password",
             "type": "string"
           }
@@ -3490,6 +3502,18 @@
           "caption": {
             "title": "Caption",
             "type": "string"
+          },
+          "carried_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From Id"
           },
           "countries": {
             "items": {
@@ -3618,7 +3642,8 @@
           "properties",
           "source_url",
           "review_note",
-          "reviewed_at"
+          "reviewed_at",
+          "carried_from_id"
         ],
         "title": "MatchCandidateResponse",
         "type": "object"
@@ -3949,6 +3974,7 @@
             "type": "string"
           },
           "token": {
+            "maxLength": 4096,
             "title": "Token",
             "type": "string"
           }
@@ -3976,7 +4002,7 @@
         "type": "object"
       },
       "PasswordResetResponse": {
-        "description": "Parola sıfırlama talebi yanıtı.\n\nE-posta teslimi Phase 1'de (E1.6 onboarding) bağlanır; production'da yanıt\nher zaman aynıdır (kullanıcı numaralandırmasını önler). development ortamında\n``reset_token`` doğrudan döner — teslimat altyapısı olmadan test/geliştirme için.",
+        "description": "Parola sıfırlama talebi yanıtı.\n\nYanıt hesap olsa da olmasa da aynıdır (kullanıcı numaralandırmasını önler). Yalnız\n``development`` ortamında ``reset_token`` doğrudan döner; staging dahil başka hiçbir\nortamda dönmez (dönseydi adresi bilen herkes parolayı değiştirebilirdi).",
         "properties": {
           "ok": {
             "default": true,
@@ -4067,6 +4093,11 @@
       "ProposalDecisionRequest": {
         "description": "Öneri kararı.",
         "properties": {
+          "create_new": {
+            "default": false,
+            "title": "Create New",
+            "type": "boolean"
+          },
           "decision": {
             "enum": [
               "accepted",
@@ -4318,6 +4349,7 @@
         "description": "Yenileme token'ıyla yeni erişim token'ı talebi.",
         "properties": {
           "refresh_token": {
+            "maxLength": 4096,
             "title": "Refresh Token",
             "type": "string"
           }
@@ -5571,6 +5603,7 @@
             "items": {
               "$ref": "#/components/schemas/SubjectRequest"
             },
+            "maxItems": 49,
             "title": "Related Subjects",
             "type": "array"
           },
@@ -6884,6 +6917,11 @@
             "title": "Nodes",
             "type": "array"
           },
+          "stale": {
+            "description": "Ortaklık kayıtları bu hesaptan sonra değişti; yenilenmeli.",
+            "title": "Stale",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -6911,7 +6949,7 @@
             "type": "array"
           },
           "unscreened_ubo_ids": {
-            "description": "Hiç taranmamış UBO'lar; tarama ucu ile tek tıkla taranır.",
+            "description": "Sonuç alınmış taraması olmayan UBO'lar; tarama ucu ile tek tıkla taranır.",
             "items": {
               "type": "string"
             },
@@ -6932,7 +6970,8 @@
           "nodes",
           "edges",
           "input_sha256",
-          "created_at"
+          "created_at",
+          "stale"
         ],
         "title": "UboComputationResponse",
         "type": "object"
@@ -8273,7 +8312,7 @@
     },
     "/api/v1/auth/password-reset/confirm": {
       "post": {
-        "description": "Sıfırlama token'ını doğrular ve yeni parolayı yazar.",
+        "description": "Sıfırlama token'ını doğrular, yeni parolayı yazar ve açık oturumları kapatır.",
         "operationId": "password_reset_confirm_api_v1_auth_password_reset_confirm_post",
         "requestBody": {
           "content": {
@@ -8308,7 +8347,7 @@
     },
     "/api/v1/auth/password-reset/request": {
       "post": {
-        "description": "Parola sıfırlama token'ı üretir (e-posta teslimi E1.6'da bağlanır).\n\nKullanıcı yoksa da 202 döner (numaralandırmayı önler). development ortamında\ntoken yanıtta gelir; production'da yalnızca loglanır/e-postalanır.",
+        "description": "Parola sıfırlama bağlantısını e-postayla gönderir.\n\nKullanıcı yoksa da 202 döner. E-posta yanıttan **sonra** gider: SMTP süresi beklenseydi\nyanıtın gecikmesi hesabın var olduğunu ele verirdi.",
         "operationId": "password_reset_request_api_v1_auth_password_reset_request_post",
         "requestBody": {
           "content": {
@@ -10519,6 +10558,75 @@
           }
         },
         "summary": "Get Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{document_id}/content": {
+      "get": {
+        "description": "Belgenin kendisini indirir (depo dışarıya kapalı kurulumda da çalışır).",
+        "operationId": "document_content_api_v1_documents__document_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Document Content",
         "tags": [
           "documents"
         ]
@@ -14132,6 +14240,75 @@
         ]
       }
     },
+    "/api/v1/reports/{report_id}/content": {
+      "get": {
+        "description": "Raporun kendisini indirir; içerik kayıttaki sha256 ile doğrulanır.",
+        "operationId": "report_content_api_v1_reports__report_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Content",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/v1/reports/{report_id}/download": {
       "get": {
         "description": "Rapor için kısa ömürlü imzalı indirme bağlantısı üretir.\n\n``sha256`` birlikte döner: indirilen dosyanın kayıtla aynı olduğu doğrulanabilir.",
@@ -14515,7 +14692,7 @@
     },
     "/api/v1/screenings/from-entity/{entity_id}": {
       "post": {
-        "description": "Kütükteki bir varlığı **bağlı kişileriyle birlikte** tarar (E1.3 × E1.4).\n\nROADMAP E1.3: *\"yente match (entity + directors/UBOs)\"*. Özneler kütükten okunur:\nşirketin kendisi + ona bağlı yönetici/ortak/UBO kayıtları. Böylece kullanıcı adları\nyeniden yazmaz ve tarama, dosyada kayıtlı olanla birebir aynı kişiler üzerinde koşar.\n\nKimlik numaraları kütükte şifrelidir ve buradan yente'ye **gönderilmez**: eşleştirme\nad üzerinden yapılır (yaptırım listeleri TCKN taşımaz).",
+        "description": "Kütükteki bir varlığı **bağlı kişileriyle birlikte** tarar (E1.3 × E1.4).\n\nROADMAP E1.3: *\"yente match (entity + directors/UBOs)\"*. Özneler kütükten okunur:\nşirketin kendisi + ona bağlı yönetici/ortak/UBO kayıtları. Böylece kullanıcı adları\nyeniden yazmaz ve tarama, dosyada kayıtlı olanla birebir aynı kişiler üzerinde koşar.\n\nKimlik numaraları kütükte şifrelidir ve buradan yente'ye **gönderilmez**: eşleştirme\nad üzerinden yapılır (yaptırım listeleri TCKN taşımaz).\n\n``screening_sync_subject_limit``ten kalabalık dosya kuyruğa alınır: yanıt **202** ve\n``status: queued``; sonuç ``GET /screenings/{id}`` ile okunur.",
         "operationId": "screen_entity_api_v1_screenings_from_entity__entity_id__post",
         "parameters": [
           {

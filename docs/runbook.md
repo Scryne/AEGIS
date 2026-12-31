@@ -20,7 +20,10 @@ kullanılır; kurulum, dağıtım, yedek ve geri yükleme `docs/deploy.md`'de.
   2. Senkronu elle tetikle: `docker compose exec worker celery -A aegis_worker.celery_app call sanctions.sync`.
   3. OpenSanctions erişilemiyorsa bekle; bu sürede yapılan taramaların raporunda veri kümesi sürümü
      donuk olarak yazılıdır (denetimde "hangi veriyle tarandı" cevabı hazır).
-  4. MASAK listesi kaynağı (`MASAK_SOURCE_PATH`) eksikse yalnız o adım atlanır, iş düşmez.
+  4. MASAK listesi: `MASAK_SOURCE_PATH` **boşsa** adım atlanır. Ayarlıysa ama dosya okunamıyor, hiç satır
+     vermiyor ya da var olan listeyi yarıdan fazla küçültüyorsa eski liste **korunur**, görev sonucu
+     `ok: false` ve `masak_error` taşır, hata Sentry'ye düşer. Dosyayı düzeltip senkronu yeniden tetikle.
+     Gerçekten küçülmüş bir liste için `scripts/masak_dataset.py`'yi elle çalıştır.
 
 ## 2. Elasticsearch / yente kesintisi
 
@@ -48,7 +51,10 @@ kullanılır; kurulum, dağıtım, yedek ve geri yükleme `docs/deploy.md`'de.
      devam eder. Acilse sahip/uyum uzmanı ekrandan "Şimdi işle".
   3. Redis verisi silindiyse yalnız kuyruk mesajları gider: toplu işleri ekrandan yeniden başlatmak
      gerekmez, "Şimdi işle" ya da `celery call batch.process --kwargs '{"tenant_id": "…", "batch_id": "…"}'`.
-  4. Oran sınırı sayaçları Redis'tedir; Redis yokken sınırlar uygulanmaz (fail-open, ADR-0016).
+  4. Kuyruğa atılamayan iş kullanıcıya 503 döner ve kaydı "başarısız" olur; "sırada" kalmaz. Her 15 dakikada
+     `system.sweep_stuck` üç saatten uzun süredir bekleyen tarama ve çıkarımları başarısıza çeker, takılan
+     toplu işleri yeniden kuyruğa atar.
+  5. Oran sınırı sayaçları Redis'tedir; Redis yokken sınırlar uygulanmaz (fail-open, ADR-0016).
 
 ## 4. Webhook teslimi başarısız (müşteri tarafı)
 

@@ -21,10 +21,11 @@ import io
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
+from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegis_core.batch import csv_import
@@ -40,6 +41,7 @@ from aegis_core.models import (
     BatchStatus,
     Entity,
     EntitySchema,
+    EntityStatus,
     MatchCandidate,
     RowStatus,
     ScreeningBatch,
@@ -48,15 +50,17 @@ from aegis_core.models import (
     SourceType,
 )
 from aegis_core.monitoring import service as monitoring_service
+from aegis_core.retention import retention_deadline
 from aegis_core.screening import service as screening_service
 from aegis_core.screening.entity_run import load_thresholds, subjects_for_entity
+from aegis_core.screening.normalization import normalize_name
 from aegis_core.screening.yente import YenteClient
 from aegis_core.services import audit as audit_service
 from aegis_core.webhooks import service as webhook_service
 
 logger = get_logger("aegis.batch")
 
-MAX_ATTEMPTS = 3
+SAME_NAME_RATIO = 0.75
 OBJECT_TYPE = "screening_batch"
 
 
@@ -148,7 +152,7 @@ async def create_batch(
         total_rows=len(drafts),
         created_by_user_id=actor.user_id,
         created_by_role=actor.role,
-        retention_until=datetime.now(UTC) + timedelta(days=365 * retention_years),
+        retention_until=retention_deadline(retention_years),
     )
     session.add(batch)
     await session.flush()
@@ -248,12 +252,9 @@ async def _screen_row(
         entity_id=entity.id,
         retention_years=settings.document_retention_years,
         limit=settings.screening_candidate_limit,
+        max_subjects=screening_service.MAX_ENTITY_SUBJECTS,
     )
     row.screening_id = screening.id
-    if screening.status != ScreeningStatus.COMPLETED.value:
-        row.status = RowStatus.FAILED.value
-        row.error = "Tarama yapılamadı (tarama motoruna ulaşılamadı); yeniden denenebilir."
-        return
     summary = await screening_service.summarize_screening(session, screening.id)
     top = await session.scalar(
         select(func.max(MatchCandidate.score)).where(MatchCandidate.screening_id == screening.id)
@@ -269,8 +270,24 @@ async def _screen_row(
         flagged=summary.flagged,
         top_score=row.top_score,
     )
+    if screening.status != ScreeningStatus.COMPLETED.value:
+        # Kısmi koşunun bulduğu adaylar satırda görünür, ama satır "tarandı" sayılmaz.
+        row.status = RowStatus.FAILED.value
+        row.error = (
+            "Tarama kısmen yapıldı; öznelerin bir bölümü için sonuç yok. Yeniden denenebilir."
+            if summary.total
+            else "Tarama yapılamadı (tarama motoru sonuç vermedi); yeniden denenebilir."
+        )
+        return
     row.status = RowStatus.DONE.value
     row.error = None
+
+
+def _same_name(entity: Entity, name: str) -> bool:
+    subject = "person" if entity.schema_type == EntitySchema.PERSON.value else "company"
+    left, right = normalize_name(entity.name, subject), normalize_name(name, subject)
+    a, b = left.sort_key.replace(" ", ""), right.sort_key.replace(" ", "")
+    return a == b or SequenceMatcher(None, a, b).ratio() >= SAME_NAME_RATIO
 
 
 async def _entity_for_row(
@@ -299,6 +316,16 @@ async def _entity_for_row(
         }
         for c in result.candidates[:5]
     ]
+    if (
+        result.outcome is ResolutionOutcome.MATCHED
+        and result.matched is not None
+        and not _same_name(result.matched, d["name"])
+    ):
+        # Vergi no tuttu ama ad bambaşka: kayıttaki adla taramak dosyadaki adı taranmamış
+        # bırakırdı. Hangisinin doğru olduğuna insan karar verir.
+        row.resolution = "ambiguous"
+        row.status = RowStatus.NEEDS_REVIEW.value
+        return None
     if result.outcome is ResolutionOutcome.MATCHED and result.matched is not None:
         row.resolution = "matched"
         row.entity_id = result.matched.id
@@ -353,7 +380,9 @@ async def process_rows(
         )
     )
     done = failed = review = 0
+    batch_id = batch.id
     for row in rows:
+        row_no = row.row_no
         row.attempts += 1
         try:
             async with session.begin_nested():
@@ -361,7 +390,11 @@ async def process_rows(
                 if entity is not None:
                     await _screen_row(session, client, batch, row, entity, settings)
         except Exception as exc:  # bir satırın hatası diğerlerini durdurmaz
-            logger.exception("toplu_satir_hatasi", batch_id=str(batch.id), row_no=row.row_no)
+            logger.exception("toplu_satir_hatasi", batch_id=str(batch_id), row_no=row_no)
+            # Savepoint geri alınınca nesnelerin alanları süresi geçmiş sayılır; async oturumda
+            # tembel yükleme yapılamaz, açıkça tazelenir.
+            await session.refresh(batch)
+            await session.refresh(row)
             row.status = RowStatus.FAILED.value
             row.error = f"İşlenemedi: {type(exc).__name__}"
         row.processed_at = datetime.now(UTC)
@@ -412,14 +445,13 @@ def _require_active(batch: ScreeningBatch) -> None:
 
 
 async def retry_failed(session: AsyncSession, batch: ScreeningBatch, *, actor: Actor) -> int:
-    """Deneme hakkı kalan başarısız satırları yeniden kuyruğa alır."""
+    """Başarısız satırları yeniden kuyruğa alır (insan isteğiyle; deneme sayısı sınır değildir)."""
     _require_active(batch)
     rows = list(
         await session.scalars(
             select(ScreeningBatchRow).where(
                 ScreeningBatchRow.batch_id == batch.id,
                 ScreeningBatchRow.status == RowStatus.FAILED.value,
-                ScreeningBatchRow.attempts < MAX_ATTEMPTS,
             )
         )
     )
@@ -449,7 +481,7 @@ async def resolve_row(
         raise BatchError("invalid_state", "Yalnız karar bekleyen satır çözümlenebilir.")
     if entity_id is not None:
         entity = await entity_service.get_entity(session, entity_id)
-        if entity is None:
+        if entity is None or entity.status != EntityStatus.ACTIVE.value:
             raise BatchError("not_found", "Varlık bulunamadı.")
         row.entity_id = entity.id
         row.resolution = "matched_by_user"
@@ -510,8 +542,19 @@ async def cancel_batch(
     return batch
 
 
+# Yaptırım/PEP bulgusu en üstte; sonucu olmayan satır (düşen, karar bekleyen) temiz satırın
+# üstünde: "sonuç yok" listenin dibinde temiz gibi görünmesin.
+_REVIEW_FIRST = case(
+    (ScreeningBatchRow.risk_rank >= 300, 2),
+    (
+        ScreeningBatchRow.status.in_([RowStatus.FAILED.value, RowStatus.NEEDS_REVIEW.value]),
+        1,
+    ),
+    else_=0,
+)
+
 SORTS = {
-    "risk": (ScreeningBatchRow.risk_rank.desc(), ScreeningBatchRow.row_no),
+    "risk": (_REVIEW_FIRST.desc(), ScreeningBatchRow.risk_rank.desc(), ScreeningBatchRow.row_no),
     "row": (ScreeningBatchRow.row_no,),
     "name": (ScreeningBatchRow.data["name"].astext, ScreeningBatchRow.row_no),
 }

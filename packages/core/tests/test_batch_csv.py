@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from aegis_core.batch import csv_import
-from aegis_core.batch.csv_import import CsvImportError
+from aegis_core.batch.csv_import import CsvImportError, RowDraft
 from aegis_core.batch.service import export_csv, risk_rank
 
 
@@ -123,3 +123,46 @@ def test_export_neutralises_formula_cells() -> None:
     assert text.startswith("﻿Satır;")
     assert "'=HYPERLINK(1)" in text
     assert "'+90" in text
+
+
+# ── Denetim 2026-12-30 ───────────────────────────────────────────────────────
+
+
+def _rows(csv_text: str, mapping: dict[str, str]) -> list[RowDraft]:
+    return csv_import.build_rows(csv_import.parse(csv_text.encode()), mapping)
+
+
+@pytest.mark.parametrize("header", ["TC KİMLİK NO", "T.C. Kimlik Numarası", "KİMLİK NO", "TCKN"])
+def test_tckn_sutunu_her_yazimda_taninir(header: str) -> None:
+    table = csv_import.parse(f"Unvan;{header}\nAli Can;10000000146\n".encode())
+    assert header in csv_import.national_id_headers(table.headers)
+
+
+def test_baska_adli_sutundaki_tckn_saklanmaz() -> None:
+    (row,) = _rows("Unvan;Kod\nAli Can;10000000146\n", {"name": "Unvan", "external_ref": "Kod"})
+    assert not row.valid
+    assert "10000000146" not in repr(row)
+
+
+def test_ulke_adi_koda_cevrilir_taninmayan_tahmin_edilmez() -> None:
+    rows = _rows(
+        "Unvan;Ülke\nA Ltd;Almanya\nB Ltd;TÜRKİYE\nC Ltd;it\nD Ltd;Atlantis\n",
+        {"name": "Unvan", "country": "Ülke"},
+    )
+    assert [row.data["country"] for row in rows] == ["DE", "TR", "IT", None]
+    assert "Atlantis" in rows[3].warnings[0]
+
+
+def test_bos_tur_uyari_verir() -> None:
+    (row,) = _rows("Unvan;Tür\nA Ltd;\n", {"name": "Unvan", "schema_type": "Tür"})
+    assert row.valid
+    assert any("şirket olarak" in warning for warning in row.warnings)
+
+
+def test_ayni_vergi_no_farkli_ad_tekrar_sayilmaz() -> None:
+    rows = _rows(
+        "Unvan;VKN\nDeniz Ltd;4840847211\nKaranlık Ltd;4840847211\nDENİZ LTD;4840847211\n",
+        {"name": "Unvan", "tax_number": "VKN"},
+    )
+    assert [row.duplicate_of for row in rows] == [None, None, rows[0].row_no]
+    assert any("farklı adla" in warning for warning in rows[1].warnings)

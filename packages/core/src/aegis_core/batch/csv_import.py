@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from aegis_core.entities.identifiers import IdentifierKind, check_identifier
-from aegis_core.screening.normalization import normalize_name
+from aegis_core.countries import country_code
+from aegis_core.entities.identifiers import IdentifierKind, check_identifier, is_valid_tckn
+from aegis_core.screening.normalization import canonicalize, normalize_name, to_ascii
 
 MAX_ROWS = 1000
 MAX_BYTES = 2_000_000
@@ -73,7 +75,7 @@ _ALIASES: dict[str, tuple[str, ...]] = {
         "kod",
     ),
 }
-_NATIONAL_ID_HEADERS = (
+_NATIONAL_ID_WORDS = (
     "tckn",
     "tc kimlik",
     "tc kimlik no",
@@ -81,6 +83,14 @@ _NATIONAL_ID_HEADERS = (
     "t.c. kimlik no",
     "national id",
     "tc no",
+    "tc",
+    "tc kimlik numarası",
+    "t.c. kimlik numarası",
+    "kimlik numarası",
+    "tc kimlik numarasi",
+    "vatandaşlık no",
+    "vatandaşlık numarası",
+    "nüfus no",
 )
 
 _PERSON_WORDS = {"kişi", "kisi", "gerçek", "gercek", "gerçek kişi", "person", "individual", "şahıs"}
@@ -103,7 +113,22 @@ class CsvImportError(ValueError):
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.strip().lower().replace("_", " ").replace(".", " ").split())
+    """Başlık/tür anahtarı. ``str.lower()`` "KİMLİK"i birleşik noktalı bırakır ve TCKN sütunu
+    tanınmazdı; tarama ile aynı Türkçe kanonik biçim kullanılır."""
+    return to_ascii(canonicalize(text))
+
+
+def _folded(words: Iterable[str]) -> frozenset[str]:
+    return frozenset(_fold(word) for word in words)
+
+
+_NATIONAL_ID_HEADERS = _folded(_NATIONAL_ID_WORDS)
+_NATIONAL_ID_VALUE = re.compile(r"(?<!\d)\d{11}(?!\d)")
+
+
+def _has_national_id(text: str) -> bool:
+    """Metinde sağlaması tutan bir TCKN var mı (başlığı ne olursa olsun)."""
+    return any(is_valid_tckn(m) for m in _NATIONAL_ID_VALUE.findall(text))
 
 
 def decode(data: bytes) -> str:
@@ -154,7 +179,7 @@ def suggest_mapping(headers: list[str]) -> dict[str, str | None]:
     folded = {_fold(h): h for h in headers}
     out: dict[str, str | None] = {}
     for fname in FIELDS:
-        out[fname] = next((folded[a] for a in _ALIASES[fname] if a in folded), None)
+        out[fname] = next((folded[a] for a in map(_fold, _ALIASES[fname]) if a in folded), None)
     return out
 
 
@@ -201,16 +226,17 @@ class RowDraft:
 
 def _schema(raw: str) -> str | None:
     word = _fold(raw)
-    if word in _PERSON_WORDS:
+    if word in _folded(_PERSON_WORDS):
         return "Person"
-    if word in _COMPANY_WORDS:
+    if word in _folded(_COMPANY_WORDS):
         return "Company"
     return None
 
 
 def build_rows(parsed: ParsedCsv, mapping: Mapping[str, str]) -> list[RowDraft]:
     index = {h: i for i, h in enumerate(parsed.headers)}
-    seen: dict[tuple[str, str], int] = {}
+    seen: dict[tuple[str, ...], int] = {}
+    tax_seen: dict[str, int] = {}
     out: list[RowDraft] = []
     for offset, cells in enumerate(parsed.rows):
         draft = RowDraft(row_no=offset + 2)
@@ -222,6 +248,22 @@ def build_rows(parsed: ParsedCsv, mapping: Mapping[str, str]) -> list[RowDraft]:
             i = index[header]
             return cells[i].strip() if i < len(cells) else ""
 
+        # Değere de bakılır: TCKN başka adlı bir sütunda gelebilir ve bu tablo şifreli değildir.
+        with_national_id = [f for f in mapping if _has_national_id(cell(f))]
+        if with_national_id:
+            labels = ", ".join(FIELD_LABELS[f] for f in with_national_id)
+            draft.errors.append(
+                f"{labels} alanında T.C. kimlik no var; toplu taramaya alınmaz ve saklanmadı. "
+                "Kişiyi varlık formundan ekleyin."
+            )
+            draft.data = {
+                "name": _NATIONAL_ID_VALUE.sub("***********", " ".join(cell("name").split())),
+                "schema_type": "Company",
+                **dict.fromkeys(("tax_number", "mersis_number", "country", "external_ref")),
+            }
+            out.append(draft)
+            continue
+
         name = " ".join(cell("name").split())
         if not name:
             draft.errors.append("Ad / unvan boş.")
@@ -231,19 +273,29 @@ def build_rows(parsed: ParsedCsv, mapping: Mapping[str, str]) -> list[RowDraft]:
         if schema is None:
             draft.errors.append(f"Tür anlaşılamadı: '{cell('schema_type')}' (şirket ya da kişi).")
             schema = "Company"
+        elif mapping.get("schema_type") and not cell("schema_type"):
+            draft.warnings.append("Tür boş; şirket olarak taranacak.")
         tax = cell("tax_number")
         if tax:
             check = check_identifier(IdentifierKind.VKN, tax)
             tax = check.normalized or tax
             if not check.looks_valid and check.reason:
                 draft.warnings.append(f"Vergi no: {check.reason}")
+            if len(tax) > 16:
+                draft.errors.append("Vergi no 16 karakterden uzun.")
         mersis = cell("mersis_number")
         if mersis:
             check = check_identifier(IdentifierKind.MERSIS, mersis)
             mersis = check.normalized or mersis
             if not check.looks_valid and check.reason:
                 draft.warnings.append(f"MERSİS: {check.reason}")
-        country = cell("country").upper()[:2] or None
+            if len(mersis) > 24:
+                draft.errors.append("MERSİS no 24 karakterden uzun.")
+        country = country_code(cell("country"))
+        if cell("country") and country is None:
+            draft.warnings.append(
+                f"Ülke anlaşılamadı: '{cell('country')[:40]}'; ülke bilgisi olmadan taranacak."
+            )
         draft.data = {
             "name": name,
             "schema_type": schema,
@@ -253,17 +305,20 @@ def build_rows(parsed: ParsedCsv, mapping: Mapping[str, str]) -> list[RowDraft]:
             "external_ref": cell("external_ref")[:100] or None,
         }
         if draft.valid:
-            key = (
-                ("tax", tax)
-                if tax
-                else (
-                    schema,
-                    normalize_name(name, "person" if schema == "Person" else "company").ascii,
-                )
-            )
+            normalized = normalize_name(name, "person" if schema == "Person" else "company")
+            name_key = normalized.ascii or _fold(name)
+            # Tekrar sayılması için ad da aynı olmalı: aynı vergi no'yla gelen farklı ad
+            # taranmadan atlanırsa sonucu hiç görülmezdi.
+            key = ("tax", tax, name_key) if tax else (schema, name_key)
             if key in seen:
                 draft.duplicate_of = seen[key]
             else:
                 seen[key] = draft.row_no
+                if tax and tax in tax_seen:
+                    draft.warnings.append(
+                        f"Bu vergi no {tax_seen[tax]}. satırda farklı adla geçiyor."
+                    )
+                elif tax:
+                    tax_seen[tax] = draft.row_no
         out.append(draft)
     return out

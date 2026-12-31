@@ -23,9 +23,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from aegis_core.logging import get_logger
 from aegis_core.models import (
@@ -744,7 +744,10 @@ async def list_screenings(
 ) -> list[Screening]:
     """Kiracının taramalarını en yeniden eskiye listeler."""
     result = await session.scalars(
-        select(Screening).order_by(Screening.created_at.desc()).limit(limit).offset(offset)
+        select(Screening)
+        .order_by(Screening.created_at.desc(), Screening.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return list(result)
 
@@ -753,6 +756,112 @@ async def count_screenings(session: AsyncSession) -> int:
     """Kiracının toplam tarama sayısı (sayfalama için)."""
     total = await session.scalar(select(func.count()).select_from(Screening))
     return int(total or 0)
+
+
+# Yerini daha yeni bir koşuya bırakmamış koşular. Yalnız **tamamlanmış** ve eski koşunun
+# öznelerinin **hepsini** kapsayan bir koşu eskiyi geçersiz kılar: başarısız ya da daha az
+# kişiyle yapılan yeni koşu, bekleyen bir eşleşmeyi görünmez yapamaz.
+_COVERS_ALL_SUBJECTS = """
+    NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(s.subjects) AS o
+        WHERE NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(n.subjects) AS m
+            WHERE m->>'normalized' = o->>'normalized' AND m->>'type' = o->>'type'
+        )
+    )
+"""
+_CURRENT_RUNS = text(
+    f"""
+    s.status IN ('completed', 'failed')
+    AND NOT EXISTS (
+        SELECT 1 FROM screening AS n
+        WHERE n.entity_id = s.entity_id AND n.status = 'completed'
+          AND (n.created_at, n.id) > (s.created_at, s.id) AND {_COVERS_ALL_SUBJECTS}
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM screening AS n
+        WHERE s.entity_id IS NULL AND n.entity_id IS NULL AND n.status = 'completed'
+          AND n.subject_normalized = s.subject_normalized AND n.subject_type = s.subject_type
+          AND n.subjects->0->'identifiers' IS NOT DISTINCT FROM s.subjects->0->'identifiers'
+          AND (n.created_at, n.id) > (s.created_at, s.id) AND {_COVERS_ALL_SUBJECTS}
+    )
+    """  # noqa: S608 — sabit metin; kullanıcı girdisi içermez
+)
+
+
+@dataclass(frozen=True)
+class ScreeningOverview:
+    """Kiracının bütün güncel koşularından türeyen iş sayaçları."""
+
+    failed: int
+    pending: int
+    confirmed: int
+    queue_total: int
+
+
+def _current_runs() -> Any:
+    """Güncel koşular ve karar dağılımları (alt sorgu)."""
+    run = aliased(Screening, name="s")
+
+    def count_if(condition: Any) -> Any:
+        return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+    is_pending = MatchCandidate.decision == MatchDecision.PENDING.value
+    return (
+        select(
+            run.id,
+            run.created_at,
+            (run.status == ScreeningStatus.FAILED.value).label("failed"),
+            count_if(is_pending).label("pending"),
+            count_if(is_pending & MatchCandidate.flagged).label("flagged_pending"),
+            count_if(MatchCandidate.decision == MatchDecision.CONFIRMED.value).label("confirmed"),
+        )
+        .select_from(run)
+        .outerjoin(MatchCandidate, MatchCandidate.screening_id == run.id)
+        .where(_CURRENT_RUNS)
+        .group_by(run.id, run.created_at, run.status)
+        .subquery()
+    )
+
+
+async def screening_overview(session: AsyncSession) -> ScreeningOverview:
+    """Panelin sayaçları: sayfa sınırına takılmaz, yerini yenisine bırakan koşuyu saymaz."""
+    runs = _current_runs()
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(runs.c.failed),
+                func.coalesce(func.sum(runs.c.pending), 0),
+                func.coalesce(func.sum(runs.c.confirmed), 0),
+                func.count().filter(runs.c.failed | (runs.c.pending > 0)),
+            )
+        )
+    ).one()
+    return ScreeningOverview(
+        failed=int(row[0]), pending=int(row[1]), confirmed=int(row[2]), queue_total=int(row[3])
+    )
+
+
+async def list_review_queue(
+    session: AsyncSession, *, limit: int = 50, offset: int = 0
+) -> list[Screening]:
+    """İş bekleyen güncel koşular: sonuç vermeyenler, sonra yüksek skorlular, sonra kalanlar."""
+    runs = _current_runs()
+    result = await session.scalars(
+        select(Screening)
+        .join(runs, runs.c.id == Screening.id)
+        .where(runs.c.failed | (runs.c.pending > 0))
+        .order_by(
+            runs.c.failed.desc(),
+            runs.c.flagged_pending.desc(),
+            runs.c.pending.desc(),
+            Screening.created_at.desc(),
+            Screening.id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
 
 
 async def list_candidates(session: AsyncSession, screening_id: uuid.UUID) -> list[MatchCandidate]:

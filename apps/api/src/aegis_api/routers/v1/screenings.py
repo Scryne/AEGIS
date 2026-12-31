@@ -195,6 +195,17 @@ class ScreeningListResponse(BaseModel):
     items: list[ScreeningResponse]
 
 
+class ScreeningOverviewResponse(BaseModel):
+    """Panel sayaçları: bütün güncel koşulardan (yenisi tamamlanmış eski koşu sayılmaz)."""
+
+    total: int
+    failed: int
+    pending: int
+    confirmed: int
+    queue_total: int
+    """Sonuç vermeyen ya da karar bekleyen adayı olan güncel koşu sayısı."""
+
+
 class MatchDecisionRequest(BaseModel):
     """Eşleşme kararı: onayla ya da gerekçesiyle ele."""
 
@@ -451,16 +462,40 @@ def _mask_persisted_identifiers(screening: Screening) -> None:
     screening.subjects = masked_subjects
 
 
+@router.get("/overview", response_model=ScreeningOverviewResponse)
+async def get_overview(
+    _principal: PrincipalDep, session: TenantSessionDep
+) -> ScreeningOverviewResponse:
+    """Panelin iş sayaçları; liste sayfa sınırından bağımsızdır."""
+    overview = await screening_service.screening_overview(session)
+    return ScreeningOverviewResponse(
+        total=await screening_service.count_screenings(session),
+        failed=overview.failed,
+        pending=overview.pending,
+        confirmed=overview.confirmed,
+        queue_total=overview.queue_total,
+    )
+
+
 @router.get("", response_model=ScreeningListResponse)
 async def list_screenings(
     _principal: PrincipalDep,
     session: TenantSessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    needs_action: Annotated[bool, Query()] = False,
 ) -> ScreeningListResponse:
-    """Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı)."""
-    screenings = await screening_service.list_screenings(session, limit=limit, offset=offset)
-    total = await screening_service.count_screenings(session)
+    """Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).
+
+    ``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen
+    ya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.
+    """
+    if needs_action:
+        screenings = await screening_service.list_review_queue(session, limit=limit, offset=offset)
+        total = (await screening_service.screening_overview(session)).queue_total
+    else:
+        screenings = await screening_service.list_screenings(session, limit=limit, offset=offset)
+        total = await screening_service.count_screenings(session)
     items: list[ScreeningResponse] = []
     for screening in screenings:
         summary = await screening_service.summarize_screening(session, screening.id)

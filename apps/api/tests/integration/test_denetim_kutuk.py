@@ -423,3 +423,51 @@ def test_denetim_izi_truncate_edilemez(api_client: TestClient, admin_database_ur
 def test_olmayan_kimlik_404(api_client: TestClient) -> None:
     api = Api(api_client, "yok1")
     api.call("GET", f"/entities/{uuid.uuid4()}", 404)
+
+
+# ── Panel sayaçları ──────────────────────────────────────────────────────────
+
+
+def test_panel_sayaclari_guncel_kosulardan_gelir(api_client: TestClient) -> None:
+    """Sayaçlar son sayfadan değil bütün güncel koşulardan; eskisini yalnız tam kapsayan siler."""
+    api = Api(api_client, "panelsay")
+    company = api.entity("Karanlık Panel A.Ş.")
+    person = api.entity("Deniz Karanlık", "Person")
+    api.link(person, company)
+
+    def overview() -> tuple[int, int, int]:
+        data = api.call("GET", "/screenings/overview", 200)
+        return data["failed"], data["pending"], data["queue_total"]
+
+    assert overview() == (0, 0, 0)
+    # Motor yanıtında kişi yok: kısmi koşu başarısız sayılır, bulunan aday kuyrukta kalır.
+    _install(api_client, {"Panel": _hit("PN-1", "Karanlık Panel")}, skip="Deniz")
+    first = api.call("POST", f"/screenings/from-entity/{company}", 502)
+    assert overview() == (1, 1, 1)
+
+    # Yalnız şirketi kapsayan yeni koşu, kişiyi taramayan eski koşuyu geçersiz kılmaz.
+    _install(api_client, {"Panel": _hit("PN-1", "Karanlık Panel")})
+    subject = {"name": "Karanlık Panel A.Ş.", "subject_type": "company"}
+    api.call("POST", "/screenings", 201, json={"subject": subject, "entity_id": company})
+    assert overview() == (1, 2, 2)
+
+    # Hepsini kapsayan tamamlanmış koşu ikisinin de yerini alır.
+    full = api.call("POST", f"/screenings/from-entity/{company}", 201)
+    assert overview() == (0, 1, 1)
+    queue = api.call("GET", "/screenings?needs_action=true", 200)
+    assert queue["total"] == 1
+    assert [item["id"] for item in queue["items"]] == [full["id"]]
+    assert first["id"] != full["id"]
+    assert api.call("GET", "/screenings", 200)["total"] == 3
+
+    # Kayda bağlı olmayan aramada farklı kimlik numarası başka kişidir, birbirini silmez.
+    for number in ("1111111111", "2222222222"):
+        body = {
+            "subject": {
+                "name": "Panel Ticaret",
+                "subject_type": "company",
+                "identifiers": {"taxNumber": number},
+            }
+        }
+        api.call("POST", "/screenings", 201, json=body)
+    assert overview() == (0, 3, 3)

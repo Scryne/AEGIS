@@ -1,7 +1,7 @@
 # AEGIS — Engineering Conventions (CLAUDE.md)
 
-Authoritative sources: `AEGIS_Proje_Plani.docx` (product plan) and `docs/ROADMAP.md`
-(delivery roadmap incl. §5 Decision Revisions). This file captures the *conventions*
+Authoritative source: `docs/ROADMAP.md` (delivery roadmap incl. §5 Decision Revisions;
+the original product plan is kept outside the repository). This file captures the *conventions*
 that keep future work consistent. When a rule here conflicts with an epic task, the
 roadmap wins — update this file in the same change.
 

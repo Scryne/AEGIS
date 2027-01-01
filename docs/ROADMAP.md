@@ -1,6 +1,6 @@
 # AEGIS — Delivery Roadmap (Solo Developer)
 
-**Source of truth:** `AEGIS_Proje_Plani.docx` v1.0 (July 2026)
+**Source of truth:** product plan v1.0 (July 2026, kept outside the repository)
 **Roadmap version:** 1.0 · 2026-07-21
 **Audience:** Scryne, sole engineer and operator
 
@@ -703,4 +703,4 @@ get a dashboard as soon as their data exists.
 
 *This roadmap deviates from the source plan only where §5 (Decision Revisions) says so;
 each revision states its reasoning and trade-off. Everything else follows
-`AEGIS_Proje_Plani.docx` v1.0.*
+the product plan v1.0.*

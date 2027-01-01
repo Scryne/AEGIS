@@ -14599,7 +14599,7 @@
     },
     "/api/v1/screenings": {
       "get": {
-        "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.",
+        "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.\n``entity_id`` listeyi ve toplamı tek bir kütük kaydının taramalarına indirir.",
         "operationId": "list_screenings_api_v1_screenings_get",
         "parameters": [
           {
@@ -14633,6 +14633,23 @@
               "default": false,
               "title": "Needs Action",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
             }
           },
           {

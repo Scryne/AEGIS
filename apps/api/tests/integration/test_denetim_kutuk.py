@@ -472,6 +472,13 @@ def test_panel_sayaclari_guncel_kosulardan_gelir(api_client: TestClient) -> None
         api.call("POST", "/screenings", 201, json=body)
     assert overview() == (0, 3, 3)
 
+    # Tek kaydın kuyruğu: uzun kuyrukta sayfa sınırının dışında kalan kayıt da bulunur.
+    own = api.call("GET", f"/screenings?needs_action=true&entity_id={company}&limit=1", 200)
+    assert (own["total"], [item["id"] for item in own["items"]]) == (1, [full["id"]])
+    idle = api.call("GET", f"/screenings?needs_action=true&entity_id={person}", 200)
+    assert (idle["total"], idle["items"]) == (0, [])
+    assert api.call("GET", f"/screenings?entity_id={company}", 200)["total"] == 3
+
 
 # ── Liste sınırları ──────────────────────────────────────────────────────────
 

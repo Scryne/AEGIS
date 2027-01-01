@@ -39,9 +39,9 @@ const NAV: (NavItem & { roles: Role[] })[] = [
   { label: "Ayarlar", href: "/settings", group: "Hesap", roles: ALL_ROLES },
 ];
 
-/** İş bekleyen kayıt sayısı; okunamayan sayı verilmez, 0 diye gösterilmez. */
+/** İş bekleyen kayıt sayısı; okunamadıysa `null` (menüde "?"), 0 diye gösterilmez. */
 interface Badge {
-  badge: number | undefined;
+  badge: number | null;
   badgeLabel: string;
 }
 
@@ -52,8 +52,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     serverJson<{ summary: CaseSummary }>("/cases?status=open&limit=1"),
   ]);
   const badges: Record<string, Badge> = {
-    "/screenings": { badge: overview?.queue_total, badgeLabel: "tarama iş bekliyor" },
-    "/cases": { badge: cases?.summary.open, badgeLabel: "açık vaka" },
+    "/screenings": { badge: overview?.queue_total ?? null, badgeLabel: "tarama iş bekliyor" },
+    "/cases": { badge: cases?.summary.open ?? null, badgeLabel: "açık vaka" },
   };
   const items = NAV.filter((item) => item.roles.includes(user.role)).map(({ label, href, group }) => ({
     label,

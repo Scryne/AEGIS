@@ -12,7 +12,11 @@
 - **Ekrana gelenler:** kayıt düzenleme, bağ ekleme ve kaldırma, mükerrer kaydı birleştirme, başarısız taramayı yineleme,
   eşleşmede alan alan karşılaştırma. Olumsuz haber açılırken adların Google News'e gittiği yazıyor.
 - **Davranış değişikliği:** `POST /auth/register` varsayılan kapalı; çıkış oturumu sunucuda da kapatıyor.
-- **Ölçüm:** 455 hızlı + 184 entegrasyon + 25 web testi; ruff, mypy, eslint, tsc, `next build`, `pnpm audit --prod` temiz.
+- **Kapanış denemesi:** her sayfanın her veri kaynağı tek tek bozuldu, 21 kaydetme işlemi sunucu hatası ve ağ kopmasıyla
+  denendi. Düzeltilen: kütük kaydı okunamayınca karşılaştırma "Kayıtta yok" diyordu; paneldeki önizleme ilgili kişinin
+  kaydını hiç okumuyordu; varlık sayfası bekleyen eşleşmeyi yalnız ilk 100 iş içinde arıyordu; menü sayaçları arızada
+  sessizce kayboluyordu; `/sib` yetkisize varlığını söylüyordu; API ve işçi konteynerleri root çalışıyordu.
+- **Ölçüm:** 455 hızlı + 184 entegrasyon + 27 web testi; ruff, mypy, eslint, tsc, `next build`, `pnpm audit --prod` temiz.
   Dört rol, 17 sayfa, 390 ve 1440 px: axe-core bulgusu 0, yatay taşma yok. 12 uçtan uca akış ve en uzun ad denemesi geçti.
 - **Doğrulanmadı:** 2026-12-31 listesi aynen geçerli; `security` işi pillow yüzünden kırmızı.
 

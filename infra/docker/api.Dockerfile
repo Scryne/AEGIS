@@ -29,5 +29,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 ENV PATH="/app/.venv/bin:$PATH"
 
+# Uygulama root ile çalışmaz; kod salt okunurdur.
+RUN useradd --system --uid 10001 --create-home aegis
+USER aegis
+
 EXPOSE 8000
 CMD ["uvicorn", "aegis_api.main:app", "--host", "0.0.0.0", "--port", "8000"]

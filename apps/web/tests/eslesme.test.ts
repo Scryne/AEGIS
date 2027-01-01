@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Entity } from "../src/lib/entities.ts";
-import { alignNames, compareFields, countStates, effectText, findingSentence, foldWords } from "../src/lib/eslesme.ts";
+import {
+  alignNames,
+  compareFields,
+  countStates,
+  effectText,
+  findingSentence,
+  foldWords,
+  ourValue,
+  subjectEntityId,
+} from "../src/lib/eslesme.ts";
 import { elapsed, initials } from "../src/lib/metin.ts";
 import type { MatchCandidate, SubjectSnapshot } from "../src/lib/screening.ts";
 
@@ -26,6 +35,20 @@ test("adlar sözcük sözcük hizalanır, fazla sözcük eksik sayılır", () =>
 test("listede olmayan bilgi farklı değil bilinmiyor sayılır", () => {
   const fields = compareFields(undefined, entity({ tax_number: "0000012788", incorporation_date: "2014-04-12", address: "Muğla" }), candidate({}));
   assert.deepEqual(fields.map((f) => f.state), ["unknown", "unknown", "unknown", "unknown"]);
+});
+
+test("yüklenemeyen kütük kaydı kayıtta yok diye yazılmaz", () => {
+  const [, date] = compareFields(undefined, null, candidate({}), true);
+  assert.equal(ourValue(date), "Yüklenemedi");
+  assert.match(findingSentence(date), /kayıtta okunamadı/);
+  assert.equal(ourValue(compareFields(undefined, entity({}), candidate({}))[1]), "Kayıtta yok");
+});
+
+test("aday kendi kütük kaydıyla karşılaştırılır, ilgili kişi ana kayda bağlanmaz", () => {
+  const as = (patch: object) => patch as SubjectSnapshot;
+  assert.equal(subjectEntityId(as({ role: "director", entity_id: "kisi" }), "sirket"), "kisi");
+  assert.equal(subjectEntityId(as({ role: "director" }), "sirket"), null);
+  assert.equal(subjectEntityId(as({ role: "self" }), "sirket"), "sirket");
 });
 
 test("yalnız yılı bilinen tarih benzer, başka yıl farklıdır", () => {

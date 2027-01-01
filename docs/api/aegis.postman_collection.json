@@ -2280,7 +2280,7 @@
         {
           "name": "List Screenings",
           "request": {
-            "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.",
+            "description": "Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).\n\n``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen\nya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.\n``entity_id`` listeyi ve toplamı tek bir kütük kaydının taramalarına indirir.",
             "header": [
               {
                 "key": "X-API-Key",

@@ -11,10 +11,20 @@ import { Baslik } from "@/components/baslik";
 import { AdHizasi, EsikBandi, PuanHalkasi } from "@/components/esleme-parcalari";
 import { BulguEkle, GerekceProvider } from "@/components/gerekce";
 import { MatchReview } from "@/components/match-review";
+import { LoadFailed } from "@/components/notices";
 import { RescreenButton } from "@/components/rescreen-button";
 import type { Entity } from "@/lib/entities";
 import type { ComparedField, FieldState } from "@/lib/eslesme";
-import { FIELD_STATE_LABELS, alignNames, compareFields, countStates, effectText, findingSentence } from "@/lib/eslesme";
+import {
+  FIELD_STATE_LABELS,
+  alignNames,
+  compareFields,
+  countStates,
+  effectText,
+  findingSentence,
+  ourValue,
+  subjectEntityId,
+} from "@/lib/eslesme";
 import type { MatchCandidate, ScreeningDetail, ScreeningList, SubjectSnapshot } from "@/lib/screening";
 import {
   BAND_LABELS,
@@ -131,7 +141,7 @@ function FieldRow({ field, canDecide }: { field: ComparedField; canDecide: boole
     <li className={COLUMNS}>
       <div className="rounded-card bg-surface px-4 py-2.5 md:px-5">
         <span className="block text-sm text-muted">{field.label}</span>
-        <span className="block font-semibold break-words">{field.ours ?? "Kayıtta yok"}</span>
+        <span className="block font-semibold break-words">{ourValue(field)}</span>
       </div>
       <Middle state={field.state}>{canDecide && <BulguEkle sentence={findingSentence(field)} label={field.label} />}</Middle>
       <div className="rounded-card bg-night-raised px-4 py-2.5 md:px-5 text-white">
@@ -149,7 +159,9 @@ function Comparison({
   words,
   name,
   canDecide,
+  entityUnread,
 }: {
+  entityUnread: boolean;
   candidate: MatchCandidate;
   subject: SubjectSnapshot | undefined;
   fields: ComparedField[];
@@ -163,6 +175,11 @@ function Comparison({
   const isPerson = subject?.type === "person";
   return (
     <div className="min-w-0 space-y-1.5">
+      {entityUnread && (
+        <p role="alert" className="rounded-card bg-danger-soft px-4 py-3 text-sm text-danger md:px-5">
+          Kütük kaydı yüklenemedi; karşılaştırma eksik. Karar vermeden önce sayfayı yenileyin.
+        </p>
+      )}
       <div className={COLUMNS}>
         <div className="rounded-[1.25rem] bg-surface p-4 md:p-5">
           <p className="text-sm text-muted">{roleLabel(candidate.subject_role, isPerson)}</p>
@@ -266,10 +283,10 @@ export default async function ScreeningDetailPage({
   const others = (queue?.items ?? []).filter((s) => s.id !== screening.id).slice(0, 5);
 
   const subject = selected && screening.subjects.find((s) => s.key === selected.subject_key);
-  const entityId = subject?.entity_id ?? (subject?.role === "self" ? screening.entity_id : null);
+  const entityId = subjectEntityId(subject, screening.entity_id);
   const entity = entityId ? await serverJson<Entity>(`/entities/${entityId}`) : null;
   const words = selected ? alignNames(selected.subject_name, selected.caption) : [];
-  const fields = selected ? compareFields(subject, entity, selected) : [];
+  const fields = selected ? compareFields(subject, entity, selected, entityId !== null && entity === null) : [];
   const counts = countStates(fields, words);
   const index = selected ? ordered.indexOf(selected) : 0;
   const nextPending = selected ? pending.find((c) => c.id !== selected.id) : undefined;
@@ -360,6 +377,11 @@ export default async function ScreeningDetailPage({
                 </span>
               </h2>
               <CandidateList candidates={ordered} selected={selected.id} hrefFor={hrefFor} />
+              {queue === null && (
+                <div className="mt-4 px-1.5 max-xl:hidden">
+                  <LoadFailed what="Sıradaki taramalar" />
+                </div>
+              )}
               {others.length > 0 && (
                 <div className="mt-4 max-xl:hidden">
                   <h2 className="mb-1 px-1.5 font-semibold">Sıradaki taramalar</h2>
@@ -380,6 +402,7 @@ export default async function ScreeningDetailPage({
             </aside>
 
             <Comparison
+              entityUnread={entityId !== null && entity === null}
               candidate={selected}
               subject={subject}
               fields={fields}

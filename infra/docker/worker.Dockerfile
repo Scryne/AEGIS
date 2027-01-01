@@ -28,5 +28,14 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # -B: gömülü beat (zamanlanmış işler; E1.3'te günlük yaptırım senkronu). Worker
 # çoğaltılırsa beat ayrı servise alınmalı.
+# Uygulama root ile çalışmaz. Yazdığı yerler: MASAK dosyası, zamanlayıcı durumu, ev dizinindeki
+# model önbelleği ve RapidOCR'ın modellerini indirdiği paket klasörü.
+RUN useradd --system --uid 10001 --create-home aegis \
+    && mkdir -p /manifests/masak /var/lib/celery \
+    && chown -R aegis /manifests /var/lib/celery \
+    && find /app/.venv -type d -path "*rapidocr*/models" -exec chown -R aegis {} +
+USER aegis
+
 CMD ["celery", "-A", "aegis_worker.celery_app:celery_app", "worker", \
-     "--loglevel=info", "--queues=aegis", "-B"]
+     "--loglevel=info", "--queues=aegis", "-B", \
+     "--schedule=/var/lib/celery/beat-schedule"]

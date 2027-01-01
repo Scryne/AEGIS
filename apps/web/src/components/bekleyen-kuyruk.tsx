@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { AdHizasi } from "@/components/esleme-parcalari";
-import { FIELD_STATE_LABELS, type AlignedWord, type ComparedField, type FieldState } from "@/lib/eslesme";
+import { FIELD_STATE_LABELS, ourValue, type AlignedWord, type ComparedField, type FieldState } from "@/lib/eslesme";
 
 export interface KuyrukSatiri {
   id: string;
@@ -89,7 +89,7 @@ export function BekleyenKuyruk({ satirlar, toplam, kararVerir }: { satirlar: Kuy
                 <div key={a.key} className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2">
                   <dt className="text-muted">{a.label}</dt>
                   <dd className="truncate font-semibold" title={a.ours ?? undefined}>
-                    {a.ours ?? "Kayıtta yok"}
+                    {ourValue(a)}
                   </dd>
                   <dd className={`chip ${DURUM[a.state]}`}>{FIELD_STATE_LABELS[a.state]}</dd>
                 </div>

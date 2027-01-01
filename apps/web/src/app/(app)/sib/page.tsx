@@ -1,10 +1,11 @@
 // ŞİB taslakları (E2.2): uyum görevlisinin MASAK Online'a girmeden önce hazırladığı bildirimler.
 //
-// Yalnız sahip ve uyum görevlisi görür; diğer rollere sayfa yerine bir açıklama gösterilir
-// (backend zaten 403 döner). Taslak burada açılmaz: varlık sayfasından, dosyanın bağlamında açılır.
+// Yalnız sahip ve uyum görevlisi görür; diğer rollere "Sayfa bulunamadı" döner (backend zaten
+// 403 verir). Taslak burada açılmaz: varlık sayfasından, dosyanın bağlamında açılır.
 
 import { Baslik } from "@/components/baslik";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { Pager, parseOffset } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
@@ -27,13 +28,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SibListPage({ searchParams }: { searchParams: Promise<{ offset?: string }> }) {
   const user = await getCurrentUser();
-  if (!(SIB_ROLES as readonly string[]).includes(user.role)) {
-    return (
-      <div className="page">
-        <Baslik baslik="ŞİB taslakları" aciklama="Bu sayfa yalnız sahip ve uyum görevlisi rolüne açıktır." />
-      </div>
-    );
-  }
+  // Bildirimin varlığı gibi bu sayfanın varlığı da yetkisiz role söylenmez.
+  if (!(SIB_ROLES as readonly string[]).includes(user.role)) notFound();
   const offset = parseOffset((await searchParams).offset);
   const res = await serverFetch(`/sib-drafts?limit=${PAGE_SIZE}&offset=${offset}`);
   const data = res.ok ? ((await res.json()) as { items: SibOzet[]; total: number }) : null;

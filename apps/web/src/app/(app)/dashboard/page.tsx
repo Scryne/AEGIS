@@ -7,11 +7,12 @@ import { BekleyenKuyruk, type KuyrukSatiri } from "@/components/bekleyen-kuyruk"
 import { FreshnessNotice, LoadFailed } from "@/components/notices";
 import { dueText, type CaseRow, type CaseSummary } from "@/lib/cases";
 import type { Entity } from "@/lib/entities";
-import { alignNames, compareFields } from "@/lib/eslesme";
+import { alignNames, compareFields, subjectEntityId } from "@/lib/eslesme";
 import { elapsed } from "@/lib/metin";
 import type { AuditEventPage } from "@/lib/reports";
 import { ACTION_LABELS } from "@/lib/reports";
 import type {
+  MatchCandidate,
   DatasetFreshness,
   EntityState,
   Screening,
@@ -140,9 +141,8 @@ function dotsFor(entities: ScreeningActivity["entities"]): { per: number; dots: 
   return { per, dots };
 }
 
-function queueRow(screening: Screening, detail: ScreeningDetail | null, entity: Entity | null): KuyrukSatiri {
+function queueRow(screening: Screening, pending: MatchCandidate[], entityId: string | null, entity: Entity | null): KuyrukSatiri {
   const headline = riskHeadline(screening);
-  const pending = (detail?.candidates ?? []).filter((c) => c.decision === "pending").sort((a, b) => b.score - a.score);
   const top = pending[0];
   const noResult = screening.status === "failed";
   const base = {
@@ -156,7 +156,6 @@ function queueRow(screening: Screening, detail: ScreeningDetail | null, entity: 
   };
   if (top) {
     const subject = screening.subjects.find((x) => x.key === top.subject_key);
-    const own = subject?.entity_id !== undefined && subject.entity_id === entity?.id ? entity : null;
     return {
       ...base,
       onizleme: {
@@ -164,7 +163,7 @@ function queueRow(screening: Screening, detail: ScreeningDetail | null, entity: 
         kaynak: top.datasets.join(", ") || "Liste adı yok",
         liste: top.caption,
         kelimeler: alignNames(top.subject_name, top.caption),
-        alanlar: compareFields(subject, own, top),
+        alanlar: compareFields(subject, entity, top, entityId !== null && entity === null),
         digerAday: pending.length - 1,
       },
     };
@@ -190,13 +189,12 @@ export default async function DashboardPage() {
   const canDecide = user.role === "owner" || user.role === "compliance_officer";
   const rows = await Promise.all(
     (queue?.items ?? []).map(async (screening) => {
-      const [detail, entity] = await Promise.all([
-        screening.summary.pending > 0 ? serverJson<ScreeningDetail>(`/screenings/${screening.id}`) : Promise.resolve(null),
-        screening.summary.pending > 0 && screening.entity_id !== null
-          ? serverJson<Entity>(`/entities/${screening.entity_id}`)
-          : Promise.resolve(null),
-      ]);
-      return queueRow(screening, detail, entity);
+      const detail = screening.summary.pending > 0 ? await serverJson<ScreeningDetail>(`/screenings/${screening.id}`) : null;
+      const waiting = (detail?.candidates ?? []).filter((c) => c.decision === "pending").sort((a, b) => b.score - a.score);
+      const subject = screening.subjects.find((x) => x.key === waiting[0]?.subject_key);
+      const entityId = subjectEntityId(subject, screening.entity_id);
+      const entity = entityId !== null ? await serverJson<Entity>(`/entities/${entityId}`) : null;
+      return queueRow(screening, waiting, entityId, entity);
     }),
   );
 

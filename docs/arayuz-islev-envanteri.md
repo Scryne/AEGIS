@@ -210,7 +210,7 @@ göstermez ya da neden yapılamadığını yazar ("Eşik bandını sahip ve uyum
 | No | İşlev | Yeni yeri |
 |---|---|---|
 | G-01 | Liste: numara, varlık, son değişiklik, eksik sayısı; Taslak, Dışa aktarıldı, İptal; okunamayan kayıt uyarısı | Liste kartı |
-| G-02 | Yetkisiz rol adresle açınca "Bu sayfa yalnız sahip ve uyum görevlisi rolüne açıktır." yazısını görür (bkz. 9. bölüm, soru 1) | Aynı |
+| G-02 | Yetkisiz rol adresle açınca "Sayfa bulunamadı" görür (Z-05) | Aynı |
 
 ### `/sib/[id]`: ŞİB taslağı
 
@@ -311,7 +311,5 @@ Kayıt düzenleme, bağ ekleme/silme ve birleştirme 2027-01-02'de ekrana geldi 
 
 ## 9. Sorular
 
-1. `/sib` adresi yetkisiz role sayfanın var olduğunu söylüyor, `/sib/[id]` ise "Sayfa bulunamadı" diyor. Liste de
-   aynı davranmalı mı? (Z-05 sözü ile çelişiyor.)
-
-2–4. sorular kapandı: tarama sayfasına "Yeniden tara" geldi, karar zamanı ve listedeki kaydın alanları karşılaştırmada.
+Açık soru yok. `/sib` artık yetkisiz role "Sayfa bulunamadı" diyor; "Yeniden tara", karar zamanı ve listedeki kaydın
+alanları eşleşme sayfasında.

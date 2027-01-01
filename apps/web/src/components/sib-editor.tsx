@@ -692,7 +692,7 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
 
       {!kilitli && (
         <div className="sticky bottom-3 z-10 flex flex-col gap-2 rounded-panel border border-border bg-surface px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p role="status" className={`text-sm ${bildiri?.tur === "hata" ? "text-danger" : "text-muted"}`}>
+          <p role={bildiri?.tur === "hata" ? "alert" : "status"} className={`text-sm ${bildiri?.tur === "hata" ? "text-danger" : "text-muted"}`}>
             {bildiri?.metin ??
               (degisti ? "Kaydedilmemiş değişiklik var." : hatalar.length ? `${hatalar.length} eksik var.` : "Dışa aktarılmaya hazır.")}
           </p>

@@ -528,18 +528,24 @@ async def list_screenings(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     needs_action: Annotated[bool, Query()] = False,
+    entity_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> ScreeningListResponse:
     """Kiracının taramalarını en yeniden eskiye listeler (RLS ile sınırlı).
 
     ``needs_action`` yalnız iş bekleyenleri en acilden başlayarak döndürür: sonuç vermeyen
     ya da karar bekleyen adayı olan, yerini yeni bir koşuya bırakmamış taramalar.
+    ``entity_id`` listeyi ve toplamı tek bir kütük kaydının taramalarına indirir.
     """
     if needs_action:
-        screenings = await screening_service.list_review_queue(session, limit=limit, offset=offset)
-        total = (await screening_service.screening_overview(session)).queue_total
+        screenings = await screening_service.list_review_queue(
+            session, limit=limit, offset=offset, entity_id=entity_id
+        )
+        total = await screening_service.count_review_queue(session, entity_id=entity_id)
     else:
-        screenings = await screening_service.list_screenings(session, limit=limit, offset=offset)
-        total = await screening_service.count_screenings(session)
+        screenings = await screening_service.list_screenings(
+            session, limit=limit, offset=offset, entity_id=entity_id
+        )
+        total = await screening_service.count_screenings(session, entity_id=entity_id)
     items: list[ScreeningResponse] = []
     for screening in screenings:
         summary = await screening_service.summarize_screening(session, screening.id)

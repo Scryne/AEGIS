@@ -1,0 +1,52 @@
+name: İmajlar
+
+# API ve işçi imajları derleniyor mu, root olmadan gerçekten çalışıyor mu. İşçi imajı büyük
+# olduğu için her push'ta değil, imajı etkileyen dosya değişince ya da elle koşar.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/docker/**"
+      - "uv.lock"
+      - "packages/core/src/aegis_core/documents/docling_adapter.py"
+      - ".github/workflows/imajlar.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: imajlar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API imajı
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f infra/docker/api.Dockerfile -t aegis-api .
+      - name: Root değil ve ayakta
+        run: |
+          test "$(docker run --rm aegis-api id -u)" = 10001
+          docker run -d --name api -p 8000:8000 aegis-api
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:8000/healthz && exit 0; sleep 1; done
+          docker logs api
+          exit 1
+
+  worker:
+    name: İşçi imajı
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f infra/docker/worker.Dockerfile -t aegis-worker .
+      - name: Root değil, hacimlere yazabiliyor
+        run: |
+          test "$(docker run --rm aegis-worker id -u)" = 10001
+          docker run --rm -v masak:/manifests/masak -v beat:/var/lib/celery aegis-worker \
+            sh -c 'touch /manifests/masak/deneme /var/lib/celery/deneme'
+      - name: PDF metne çevriliyor
+        run: docker run --rm -i aegis-worker python - < infra/tests/pdf_duman.py

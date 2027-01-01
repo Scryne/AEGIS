@@ -39,6 +39,11 @@ migrate (tek seferlik) ──► postgres (aegis, ayrıcalıklı)
 - Sırlar yalnız ortam dosyasından gelir; compose'da her sır `${AD:?}`: eksikse hiçbir şey başlamaz.
 - Beat ayrı servis (worker'dan `-B` kalktı): worker çoğaltılırsa zamanlanmış işler iki kez koşmaz.
 
+- API, işçi ve web konteynerleri root olmadan çalışır (uid 10001, web 1001). Hacimler ilk açılışta doğru sahiple oluşur;
+  2027-01-02'den önce açılmış bir kurulumda bir kez:
+  `docker compose -f infra/compose/docker-compose.prod.yml --env-file /etc/aegis/aegis.env run --rm --no-deps --user root worker chown -R 10001 /manifests`
+  ve aynı komut `beat` ile `/var/lib/celery` için.
+
 ## İlk kurulum (sunucuda bir kez)
 
 Seçim ölçütü (KVKK, Invariant 3): Türkiye'de veri merkezi olan bir sağlayıcı. Bu karar Scryne'da.

@@ -117,9 +117,9 @@ export default async function EntityDetailPage({
     canSib ? serverJson<{ items: SibOzet[] }>(`/sib-drafts?entity_id=${id}`) : Promise.resolve(null),
     serverJson<AdverseMediaList>(`/entities/${id}/adverse-media`),
     serverJson<{ items: CaseRow[] }>(`/cases?status=all&entity_id=${id}&limit=200`),
-    serverJson<ScreeningList>("/screenings?needs_action=true&limit=100"),
+    serverJson<ScreeningList>(`/screenings?needs_action=true&entity_id=${id}&limit=1`),
   ]);
-  const waiting = queue?.items.find((s) => s.entity_id === id);
+  const waiting = queue?.items[0];
   const sibDrafts = sibList?.items ?? [];
   const cases = caseList?.items ?? [];
   const extracting = (documents ?? []).some(
@@ -186,6 +186,7 @@ export default async function EntityDetailPage({
         </a>
       )}
       {discrepancies === null && <LoadFailed what="Tutarsızlıklar" />}
+      {queue === null && <LoadFailed what="Bekleyen eşleşmeler" />}
 
       <div className="deck">
         <div className="min-w-0 space-y-3 lg:col-span-7 xl:col-span-8">

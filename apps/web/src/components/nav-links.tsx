@@ -31,7 +31,8 @@ export interface NavItem {
   href: string;
   group: string;
   /** İş bekleyen kayıt sayısı; okunamadıysa verilmez (0 diye gösterilmez). */
-  badge?: number;
+  /** `null`: sayı okunamadı. */
+  badge?: number | null;
   badgeLabel?: string;
 }
 
@@ -118,7 +119,13 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
                     >
                       {Icon && <Icon aria-hidden="true" className={`size-[1.125rem] shrink-0 ${active ? "text-ember" : ""}`} strokeWidth={1.9} />}
                       {item.label}
-                      {item.badge !== undefined && item.badge > 0 && (
+                      {item.badge === null && (
+                        <span className={`ml-auto text-xs font-bold ${active ? "text-white" : "text-muted"}`} title="Sayı yüklenemedi">
+                          <span aria-hidden="true">?</span>
+                          <span className="sr-only"> sayı yüklenemedi</span>
+                        </span>
+                      )}
+                      {typeof item.badge === "number" && item.badge > 0 && (
                         <span className={`ml-auto text-xs font-bold ${active ? "text-ember" : "text-primary"}`}>
                           {item.badge.toLocaleString("tr-TR")}
                           <span className="sr-only"> {item.badgeLabel}</span>

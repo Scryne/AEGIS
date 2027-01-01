@@ -24,6 +24,8 @@ export interface ComparedField {
   ours: string | null;
   theirs: string | null;
   state: FieldState;
+  /** Kütük kaydı okunamadı: `ours` boşsa bilgi yok demek değildir. */
+  unread?: boolean;
   /** Alanın motor puanındaki ağırlığı; ilgili özellik yoksa `null`. */
   effect: number | null;
 }
@@ -111,11 +113,15 @@ function compareAddress(ours: string | null, theirs: string | null): FieldState 
 
 const digits = (text: string) => text.replace(/[^0-9a-z]/gi, "").toLowerCase();
 
-/** Ad dışındaki alanlar. `entity` kütük kaydıdır; yoksa yalnız taramaya girilen bilgi kullanılır. */
+/**
+ * Ad dışındaki alanlar. `entity` kütük kaydıdır; yoksa yalnız taramaya girilen bilgi kullanılır.
+ * `entityUnread`: kayıt var ama yüklenemedi; boş kalan alanlar "kayıtta yok" diye yazılmaz.
+ */
 export function compareFields(
   subject: SubjectSnapshot | undefined,
   entity: Entity | null,
   candidate: MatchCandidate,
+  entityUnread = false,
 ): ComparedField[] {
   const props = candidate.properties;
   const features = candidate.features;
@@ -184,7 +190,17 @@ export function compareFields(
             : "different",
     effect: identifierEffect,
   });
-  return fields;
+  return entityUnread ? fields.map((f) => (f.ours === null ? { ...f, unread: true } : f)) : fields;
+}
+
+/** Bizim taraftaki değer; yokluk ile yüklenememe ayrı söylenir. */
+export function ourValue(field: ComparedField): string {
+  return field.ours ?? (field.unread ? "Yüklenemedi" : "Kayıtta yok");
+}
+
+/** Adayın ait olduğu kütük kaydı: ilgili kişinin kendi kaydı ya da taramanın ana kaydı. */
+export function subjectEntityId(subject: SubjectSnapshot | undefined, screeningEntityId: string | null): string | null {
+  return subject?.entity_id ?? (subject?.role === "self" ? screeningEntityId : null);
 }
 
 export function countStates(fields: ComparedField[], words: AlignedWord[]) {
@@ -204,7 +220,7 @@ export function countStates(fields: ComparedField[], words: AlignedWord[]) {
 
 /** Satırın gerekçeye eklenen cümlesi. */
 export function findingSentence(field: ComparedField): string {
-  const ours = field.ours ?? "yok";
+  const ours = field.ours ?? (field.unread ? "okunamadı" : "yok");
   const theirs = field.theirs ?? "yok";
   return `${field.label}: kayıtta ${ours}, listede ${theirs} (${FIELD_STATE_LABELS[field.state].toLocaleLowerCase("tr-TR")}).`;
 }

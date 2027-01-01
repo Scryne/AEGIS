@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import ColumnElement, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, aliased
 
@@ -739,12 +739,18 @@ async def get_screening(session: AsyncSession, screening_id: uuid.UUID) -> Scree
     return screening
 
 
+def _of_entity(entity_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
+    """Tek kütük kaydına indiren koşul; kayıt verilmezse koşul yoktur."""
+    return [] if entity_id is None else [Screening.entity_id == entity_id]
+
+
 async def list_screenings(
-    session: AsyncSession, *, limit: int = 50, offset: int = 0
+    session: AsyncSession, *, limit: int = 50, offset: int = 0, entity_id: uuid.UUID | None = None
 ) -> list[Screening]:
     """Kiracının taramalarını en yeniden eskiye listeler."""
     result = await session.scalars(
         select(Screening)
+        .where(*_of_entity(entity_id))
         .order_by(Screening.created_at.desc(), Screening.id.desc())
         .limit(limit)
         .offset(offset)
@@ -752,9 +758,11 @@ async def list_screenings(
     return list(result)
 
 
-async def count_screenings(session: AsyncSession) -> int:
+async def count_screenings(session: AsyncSession, *, entity_id: uuid.UUID | None = None) -> int:
     """Kiracının toplam tarama sayısı (sayfalama için)."""
-    total = await session.scalar(select(func.count()).select_from(Screening))
+    total = await session.scalar(
+        select(func.count()).select_from(Screening).where(*_of_entity(entity_id))
+    )
     return int(total or 0)
 
 
@@ -928,14 +936,14 @@ async def entity_states(session: AsyncSession) -> dict[str, int]:
 
 
 async def list_review_queue(
-    session: AsyncSession, *, limit: int = 50, offset: int = 0
+    session: AsyncSession, *, limit: int = 50, offset: int = 0, entity_id: uuid.UUID | None = None
 ) -> list[Screening]:
     """İş bekleyen güncel koşular: sonuç vermeyenler, sonra yüksek skorlular, sonra kalanlar."""
     runs = _current_runs()
     result = await session.scalars(
         select(Screening)
         .join(runs, runs.c.id == Screening.id)
-        .where(runs.c.failed | (runs.c.pending > 0))
+        .where(runs.c.failed | (runs.c.pending > 0), *_of_entity(entity_id))
         .order_by(
             runs.c.failed.desc(),
             runs.c.flagged_pending.desc(),
@@ -947,6 +955,18 @@ async def list_review_queue(
         .offset(offset)
     )
     return list(result)
+
+
+async def count_review_queue(session: AsyncSession, *, entity_id: uuid.UUID | None = None) -> int:
+    """``list_review_queue`` ile aynı süzgecin toplamı (sayfalama için)."""
+    runs = _current_runs()
+    total = await session.scalar(
+        select(func.count())
+        .select_from(Screening)
+        .join(runs, runs.c.id == Screening.id)
+        .where(runs.c.failed | (runs.c.pending > 0), *_of_entity(entity_id))
+    )
+    return int(total or 0)
 
 
 async def list_candidates(session: AsyncSession, screening_id: uuid.UUID) -> list[MatchCandidate]:

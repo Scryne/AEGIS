@@ -45,7 +45,7 @@ function InviteNotice({ result, onClose }: { result: InviteResult; onClose: () =
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   const who = result.member.full_name ?? result.member.email;
   return (
-    <div role="status" className="space-y-2 rounded-md border border-border bg-subtle p-3 text-sm">
+    <div role="status" className="space-y-2 rounded-card bg-subtle p-4 text-sm">
       {result.delivered ? (
         <p className="text-fg">
           Davet {result.member.email} adresine gönderildi. Bağlantı {result.valid_hours} saat geçerli.
@@ -84,13 +84,13 @@ function InviteNotice({ result, onClose }: { result: InviteResult; onClose: () =
             </button>
           </div>
           {copied === "failed" && (
-            <p role="alert" className="text-xs text-danger">
+            <p role="alert" className="text-sm text-danger">
               Panoya kopyalanamadı; bağlantıyı seçip elle kopyalayın.
             </p>
           )}
         </>
       )}
-      <button type="button" onClick={onClose} className="inline-flex min-h-6 items-center text-xs text-muted underline">
+      <button type="button" onClick={onClose} className="btn-quiet btn-small">
         Kapat
       </button>
     </div>
@@ -150,10 +150,10 @@ function InviteForm({ onDone }: { onDone: (r: InviteResult) => void }) {
 
   const hint = ROLES.find((r) => r.value === role)?.hint;
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-md border border-border p-3" aria-label="Üye davet et">
+    <form onSubmit={submit} className="space-y-3 rounded-card bg-subtle p-4" aria-label="Üye davet et">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <label htmlFor={emailId} className="block text-xs font-medium text-fg">
+          <label htmlFor={emailId} className="block text-sm font-semibold">
             E-posta
           </label>
           <input
@@ -167,7 +167,7 @@ function InviteForm({ onDone }: { onDone: (r: InviteResult) => void }) {
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={nameId} className="block text-xs font-medium text-fg">
+          <label htmlFor={nameId} className="block text-sm font-semibold">
             Ad soyad <span className="font-normal text-muted">(isteğe bağlı)</span>
           </label>
           <input
@@ -181,7 +181,7 @@ function InviteForm({ onDone }: { onDone: (r: InviteResult) => void }) {
         </div>
       </div>
       <div className="space-y-1">
-        <label htmlFor={roleId} className="block text-xs font-medium text-fg">
+        <label htmlFor={roleId} className="block text-sm font-semibold">
           Rol
         </label>
         <select id={roleId} value={role} onChange={(e) => setRole(e.target.value as TeamRole)} className="field">
@@ -191,7 +191,7 @@ function InviteForm({ onDone }: { onDone: (r: InviteResult) => void }) {
             </option>
           ))}
         </select>
-        {hint && <p className="text-xs text-muted">{hint}</p>}
+        {hint && <p className="text-sm text-muted">{hint}</p>}
       </div>
       {error !== null && (
         <p role="alert" className="text-sm text-danger">
@@ -244,7 +244,7 @@ function RemoveMember({ member, onRemoved }: { member: TeamMember; onRemoved: ()
           setError(null);
           ref.current?.showModal();
         }}
-        className="inline-flex min-h-6 items-center text-xs text-danger underline"
+        className="inline-flex min-h-8 items-center text-sm font-semibold text-danger underline underline-offset-3"
       >
         Çıkar
       </button>
@@ -274,7 +274,7 @@ function RemoveMember({ member, onRemoved }: { member: TeamMember; onRemoved: ()
             type="button"
             onClick={() => void remove()}
             disabled={busy}
-            className="btn-primary bg-danger text-primary-fg hover:bg-danger disabled:opacity-60"
+            className="btn-dark"
           >
             {busy ? "Çıkarılıyor…" : "Üyeyi çıkar"}
           </button>
@@ -340,13 +340,13 @@ function MemberRow({
         <div className="min-w-0">
           <div className="truncate text-sm text-fg">
             {member.full_name ?? member.email}
-            {isSelf && <span className="ml-2 text-xs text-muted">(siz)</span>}
+            {isSelf && <span className="ml-2 text-sm text-muted">(siz)</span>}
           </div>
-          {member.full_name && <div className="truncate font-mono text-xs text-muted">{member.email}</div>}
+          {member.full_name && <div className="truncate font-mono text-sm text-muted">{member.email}</div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {member.pending && (
-            <span className="rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-xs text-warning">
+            <span className="chip chip-warning">
               Davet bekliyor
             </span>
           )}
@@ -360,7 +360,7 @@ function MemberRow({
                 value={role}
                 disabled={busy}
                 onChange={(e) => setRole(e.target.value as TeamRole)}
-                className="field w-auto py-1 text-xs"
+                className="field w-auto"
               >
                 {ROLES.map((r) => (
                   <option key={r.value} value={r.value}>
@@ -369,7 +369,7 @@ function MemberRow({
                 ))}
               </select>
               {role !== member.role && (
-                <button type="button" onClick={() => void saveRole()} disabled={busy} className="btn-primary py-1 text-xs">
+                <button type="button" onClick={() => void saveRole()} disabled={busy} className="btn-primary btn-small">
                   {busy ? "Kaydediliyor…" : "Rolü kaydet"}
                 </button>
               )}
@@ -378,7 +378,7 @@ function MemberRow({
                   type="button"
                   onClick={() => void reinvite()}
                   disabled={busy}
-                  className="inline-flex min-h-6 items-center text-xs text-primary underline disabled:opacity-50"
+                  className="inline-flex min-h-8 items-center text-sm link disabled:opacity-50"
                 >
                   Daveti yenile
                 </button>
@@ -388,14 +388,14 @@ function MemberRow({
               )}
             </>
           ) : (
-            <span className="rounded-full border border-border bg-subtle px-2.5 py-0.5 text-xs text-fg">
+            <span className="chip">
               {LABEL[member.role]}
             </span>
           )}
         </div>
       </div>
       {error !== null && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -415,7 +415,7 @@ export function TeamManager({
   const [notice, setNotice] = useState<InviteResult | null>(null);
   return (
     <div className="mt-3 space-y-3">
-      <ul className="divide-y divide-border">
+      <ul className="rows">
         {members.map((m) => (
           <MemberRow
             key={`${m.user_id}:${m.role}`}
@@ -430,14 +430,14 @@ export function TeamManager({
       {canManage ? (
         <>
           <InviteForm onDone={setNotice} />
-          <p className="text-xs text-muted">
+          <p className="text-sm text-muted">
             Davet edilen kişi bağlantıyla parolasını belirler. Rol değişikliği üyenin bir sonraki işleminde geçerli
             olur; çıkarılan üyenin oturumları hemen kapanır. Her davet, rol değişikliği ve çıkarma denetim
             izine girer.
           </p>
         </>
       ) : (
-        <p className="text-xs text-muted">Üye ekleme ve rol değişikliğini kurumunuzun sahibi yapar.</p>
+        <p className="text-sm text-muted">Üye ekleme ve rol değişikliğini kurumunuzun sahibi yapar.</p>
       )}
     </div>
   );

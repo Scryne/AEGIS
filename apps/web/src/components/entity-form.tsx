@@ -106,7 +106,7 @@ export function EntityForm() {
 
   if (created !== null) {
     return (
-      <div role="status" className="space-y-3 rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+      <div role="status" className="space-y-3 rounded-card bg-warning-soft p-3 text-sm text-warning">
         <p>
           <strong className="font-semibold">{created.name} kaydedildi.</strong> Kontrol etmeniz gereken noktalar var:
         </p>
@@ -124,7 +124,7 @@ export function EntityForm() {
     <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">
+          <span className="mb-1.5 block text-sm font-semibold">
             {schemaType === "Company" ? "Ticaret unvanı" : "Ad soyad"}
           </span>
           <input
@@ -138,14 +138,14 @@ export function EntityForm() {
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">Tür</span>
+          <span className="mb-1.5 block text-sm font-semibold">Tür</span>
           <select
             value={schemaType}
             onChange={(e) => {
               setSchemaType(e.target.value as "Company" | "Person");
               setDuplicate(null);
             }}
-            className="field w-auto"
+            className="field"
           >
             <option value="Company">Tüzel kişi</option>
             <option value="Person">Gerçek kişi</option>
@@ -155,24 +155,24 @@ export function EntityForm() {
 
       {schemaType === "Company" ? (
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">Vergi numarası</span>
+          <span className="mb-1.5 block text-sm font-semibold">Vergi numarası</span>
           <input
             value={taxNumber}
             onChange={(e) => setTaxNumber(e.target.value)}
             onBlur={checkDuplicate}
             inputMode="numeric"
-            className="field font-mono"
+            className="field"
           />
         </label>
       ) : (
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">T.C. kimlik numarası</span>
+          <span className="mb-1.5 block text-sm font-semibold">T.C. kimlik numarası</span>
           <input
             value={nationalId}
             onChange={(e) => setNationalId(e.target.value)}
             onBlur={checkDuplicate}
             inputMode="numeric"
-            className="field font-mono"
+            className="field"
           />
           <span className="mt-1 block text-xs text-muted">
             Şifreli saklanır; ekranlarda yalnız son 4 hanesi görünür.
@@ -183,7 +183,7 @@ export function EntityForm() {
       <CountrySelect value={country} onChange={setCountry} />
 
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-muted">Adres</span>
+        <span className="mb-1.5 block text-sm font-semibold">Adres</span>
         <input
           value={address}
           onChange={(e) => setAddress(e.target.value)}
@@ -192,7 +192,7 @@ export function EntityForm() {
       </label>
 
       {duplicate !== null && (
-        <div role="status" className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+        <div role="status" className="rounded-card bg-warning-soft p-3 text-sm text-warning">
           <strong className="font-semibold">Benzer kayıt(lar) bulundu.</strong>
           <ul className="mt-2 space-y-1">
             {duplicate.candidates.map((candidate) => (
@@ -227,7 +227,7 @@ export function EntityForm() {
       <button
         type="submit"
         disabled={busy || !name.trim()}
-        className="btn-primary"
+        className="btn-primary w-full"
       >
         {busy ? "Kaydediliyor…" : "Kaydı oluştur"}
       </button>

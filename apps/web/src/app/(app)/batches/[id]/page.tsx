@@ -1,6 +1,7 @@
 // Toplu iş sonucu (E3.3): önce ilerleme ve risk özeti, sonra riske göre sıralı satırlar.
 // Riskli satırlar için toplu vaka/izleme; belirsiz eşleşmede insan kararı burada verilir.
 
+import { Baslik } from "@/components/baslik";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -61,43 +62,38 @@ export default async function BatchDetailPage({
   const canWrite = user.role !== "auditor";
   const canRunNow = user.role === "owner" || user.role === "compliance_officer";
   const href = (f: string, s: string) => `/batches/${id}?filter=${f}&sort=${s}`;
-  const tiles: [string, number, string][] = [
-    ["Tarandı", c.done, "text-fg"],
-    ["Yaptırım adayı", batch.risk.sanction_rows, batch.risk.sanction_rows ? "text-danger" : "text-fg"],
-    ["PEP adayı", batch.risk.pep_rows, batch.risk.pep_rows ? "text-warning" : "text-fg"],
-    ["Karar bekleyen", c.needs_review, c.needs_review ? "text-warning" : "text-fg"],
-    ["Başarısız", c.failed, c.failed ? "text-danger" : "text-fg"],
-    ["Geçersiz / tekrar", c.invalid + c.duplicate, "text-fg"],
+  const tiles: [string, number][] = [
+    ["tarandı", c.done],
+    ["yaptırım adayı", batch.risk.sanction_rows],
+    ["PEP adayı", batch.risk.pep_rows],
+    ["karar bekleyen", c.needs_review],
+    ["başarısız", c.failed],
+    ["geçersiz ya da tekrar", c.invalid + c.duplicate],
   ];
 
   return (
-    <div className="page space-y-6">
+    <div className="page">
       <AutoRefresh active={batch.status === "queued" || batch.status === "running"} />
-      <div className="space-y-1">
-        <Link href="/batches" className="back-link">
-          ← Toplu tarama
-        </Link>
-        <h1 className="page-title break-all">{batch.file_name}</h1>
-        <p className="text-sm text-muted">
-          {BATCH_STATUS_LABELS[batch.status]}
-          {batch.status === "completed" && c.failed > 0 && (
-            <span className="text-danger"> ({c.failed} satır başarısız)</span>
-          )}
-          {batch.status === "completed" && c.needs_review > 0 && (
-            <span className="text-warning"> ({c.needs_review} satır karar bekliyor, taranmadı)</span>
-          )}{" "}
-          · {batch.total_rows} satır · yüklendi{" "}
-          {formatDateTime(batch.created_at)}
-        </p>
-      </div>
+      <Baslik
+        kir
+        geri={{ href: "/batches", etiket: "Toplu tarama" }}
+        baslik={batch.file_name}
+        aciklama={`${BATCH_STATUS_LABELS[batch.status]}${
+          batch.status === "completed" && c.failed > 0 ? `, ${c.failed} satır başarısız` : ""
+        }${
+          batch.status === "completed" && c.needs_review > 0 ? `, ${c.needs_review} satır karar bekliyor ve taranmadı` : ""
+        } · ${batch.total_rows} satır · yüklendi ${formatDateTime(batch.created_at)}`}
+        sayilar={tiles.map(([etiket, deger]) => ({ etiket, deger: deger.toLocaleString("tr-TR") }))}
+      />
 
-      <section aria-labelledby="ozet-baslik" className="space-y-4 panel p-5">
+      {(canWrite || batch.status !== "draft") && (
+      <section aria-labelledby="ozet-baslik" className="space-y-4 panel p-5 md:p-6">
         <h2 id="ozet-baslik" className="sr-only">
           İlerleme ve özet
         </h2>
         {batch.status !== "draft" && (
           <div className="space-y-1">
-            <div className="flex justify-between text-xs text-muted">
+            <div className="flex justify-between text-sm text-muted">
               <span>İlerleme</span>
               <span className="font-mono tabular-nums">
                 {finished}/{workable}
@@ -109,22 +105,14 @@ export default async function BatchDetailPage({
               aria-valuemax={100}
               aria-valuenow={pct}
               aria-label="Toplu iş ilerlemesi"
-              className="h-2 overflow-hidden rounded-full bg-bg"
+              className="h-2.5 overflow-hidden rounded-full bg-border"
             >
-              <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+              <div className="h-full rounded-full bg-fg" style={{ width: `${pct}%` }} />
             </div>
           </div>
         )}
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-          {tiles.map(([label, value, tone]) => (
-            <div key={label}>
-              <dt className="text-xs text-muted">{label}</dt>
-              <dd className={`font-mono text-xl tabular-nums ${tone}`}>{value}</dd>
-            </div>
-          ))}
-        </dl>
         {canWrite && (
-          <div className="border-t border-border pt-4">
+          <div>
             <BatchControls
               key={batch.status}
               batchId={batch.id}
@@ -136,36 +124,33 @@ export default async function BatchDetailPage({
           </div>
         )}
       </section>
+      )}
 
-      <section aria-labelledby="satir-baslik" className="space-y-3">
+      <section aria-labelledby="satir-baslik" className="panel space-y-3 p-5 md:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 id="satir-baslik" className="eyebrow">
+          <h2 id="satir-baslik" className="section-title">
             Satırlar {rows && <span className="font-mono normal-case">({rows.total})</span>}
           </h2>
-          <nav aria-label="Sıralama" className="flex gap-1 text-xs">
+          <nav aria-label="Sıralama" className="tabs">
             {SORTS.map((s) => (
               <Link
                 key={s.key}
                 href={href(filter.key, s.key)}
                 aria-current={sort.key === s.key ? "page" : undefined}
-                className={`rounded-md px-2 py-1 ${
-                  sort.key === s.key ? "bg-surface font-medium text-primary shadow-sm" : "text-muted hover:text-fg"
-                }`}
+                className="tab"
               >
                 {s.label}
               </Link>
             ))}
           </nav>
         </div>
-        <nav aria-label="Satır süzgeci" className="flex gap-1 overflow-x-auto">
+        <nav aria-label="Satır süzgeci" className="tabs">
           {FILTERS.map((f) => (
             <Link
               key={f.key}
               href={href(f.key, sort.key)}
               aria-current={filter.key === f.key ? "page" : undefined}
-              className={`shrink-0 rounded-md px-3 py-1.5 text-sm whitespace-nowrap ${
-                filter.key === f.key ? "bg-surface font-medium text-primary shadow-sm" : "text-muted hover:text-fg"
-              }`}
+              className="tab"
             >
               {f.label}
             </Link>
@@ -174,7 +159,7 @@ export default async function BatchDetailPage({
         {rows === null ? (
           <LoadFailed what="Satırlar" />
         ) : rows.items.length === 0 ? (
-          <p className="panel p-6 text-center text-sm text-muted">
+          <p className="py-4 text-sm text-muted">
             Bu süzgeçte satır yok.
           </p>
         ) : (

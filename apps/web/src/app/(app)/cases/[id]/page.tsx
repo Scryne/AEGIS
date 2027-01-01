@@ -2,6 +2,7 @@
 // EDD listesi), en altta kanıt (yorumlar, denetim izinden tam geçmiş). Denetçi her şeyi görür,
 // hiçbir düğmeyi görmez.
 
+import { Baslik } from "@/components/baslik";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -81,69 +82,124 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
   const eddTotal = c.edd_checklist?.length ?? 0;
 
   return (
-    <div className="page space-y-6">
-      <div className="space-y-2">
-        <Link href="/cases" className="back-link">
-          ← Vakalar
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${SEVERITY_TONE[c.severity]}`}>
-            {c.severity_label}
-          </span>
-          <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_TONE[c.status]}`}>{c.status_label}</span>
-          {c.edd && (
-            <span className="rounded-full border border-danger px-2 py-0.5 text-xs text-danger">
-              EDD · {eddDone}/{eddTotal}
-            </span>
-          )}
-        </div>
-        <h1 className="page-title text-balance">{c.title}</h1>
-        <p className="text-sm text-muted">
-          <Link href={`/entities/${c.entity_id}`} className="text-fg underline">
-            {c.entity_name ?? "(silinmiş kayıt)"}
-          </Link>{" "}
-          · {SOURCE_LABELS[c.source]}
-          {c.source_screening_id && (
-            <>
-              {" · "}
-              <Link href={`/screenings/${c.source_screening_id}`} className="text-primary underline">
-                Kaynak tarama
-              </Link>
-            </>
-          )}
-          {c.source_alert_id && (
-            <>
-              {" · "}
-              <Link href="/monitoring?status=all" className="text-primary underline">
-                İzleme alarmı
-              </Link>
-            </>
-          )}
-        </p>
-      </div>
+    <div className="page">
+      <Baslik
+        geri={{ href: "/cases", etiket: "Vakalar" }}
+        baslik={c.title}
+        aciklama={
+          <>
+            <Link href={`/entities/${c.entity_id}`} className="font-semibold text-white underline underline-offset-3">
+              {c.entity_name ?? "(silinmiş kayıt)"}
+            </Link>{" "}
+            · {SOURCE_LABELS[c.source]}
+            {c.source_screening_id && (
+              <>
+                {" · "}
+                <Link href={`/screenings/${c.source_screening_id}`} className="text-white underline underline-offset-3">
+                  Kaynak tarama
+                </Link>
+              </>
+            )}
+            {c.source_alert_id && (
+              <>
+                {" · "}
+                <Link href="/monitoring?status=all" className="text-white underline underline-offset-3">
+                  İzleme alarmı
+                </Link>
+              </>
+            )}
+          </>
+        }
+        sag={
+          <>
+            <span className={`chip ${SEVERITY_TONE[c.severity]}`}>{c.severity_label}</span>
+            <span className={`chip ${STATUS_TONE[c.status]}`}>{c.status_label}</span>
+            {c.edd && (
+              <span className="chip chip-danger">
+                EDD · {eddDone}/{eddTotal}
+              </span>
+            )}
+          </>
+        }
+      />
 
-      <section aria-labelledby="durum-baslik" className="space-y-4 panel p-5">
-        <h2 id="durum-baslik" className="sr-only">
+      <div className="deck">
+        <div className="min-w-0 space-y-3 lg:col-span-7 xl:col-span-8">
+      {canWrite && (
+        <section aria-labelledby="eylem-baslik" className="space-y-3 panel p-5 md:p-6">
+          <h2 id="eylem-baslik" className="section-title">
+            Sıradaki adım
+          </h2>
+          <CaseActions caseId={c.id} actions={c.allowed_actions} eddOpen={c.edd && !c.edd_complete} />
+          {!canDecide && (
+            <p className="text-sm text-muted">Onay ve kapanış uyum görevlisinindir; siz inceleyip yükseltebilirsiniz.</p>
+          )}
+        </section>
+      )}
+
+      {c.edd && c.edd_checklist && (
+        <section aria-labelledby="edd-baslik" className="panel p-5 md:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="edd-baslik" className="section-title">
+              Sıkılaştırılmış inceleme listesi
+            </h2>
+            <span className="font-mono text-sm text-muted tabular-nums">
+              {eddDone}/{eddTotal} · {c.edd_template_version}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            Genel bir şablondur (FATF Tavsiye 10/12 başlıkları); kurumunuzun politikasına göre uygulayın.
+            Her madde ne yapıldığı yazılarak tamamlanır.
+          </p>
+          <EddChecklist caseId={c.id} items={c.edd_checklist} editable={canWrite && isOpen} />
+        </section>
+      )}
+
+      <section aria-labelledby="yorum-baslik" className="space-y-3 panel p-5 md:p-6">
+        <h2 id="yorum-baslik" className="section-title">
+          Yorumlar
+        </h2>
+        {c.comments.length === 0 ? (
+          <p className="text-sm text-muted">Henüz yorum yok.</p>
+        ) : (
+          <ul className="space-y-3">
+            {c.comments.map((m) => (
+              <li key={m.id} className="rounded-card bg-subtle p-4">
+                <p className="text-sm break-words whitespace-pre-line">{m.body}</p>
+                <p className="mt-1 text-sm text-muted">
+                  {memberLabel(members, m.author_user_id)} · {formatDateTime(m.created_at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {canWrite && <CaseCommentForm caseId={c.id} />}
+      </section>
+
+        </div>
+        <div className="min-w-0 space-y-3 lg:col-span-5 xl:col-span-4">
+      <section aria-labelledby="durum-baslik" className="space-y-4 panel p-5 md:p-6">
+        <h2 id="durum-baslik" className="section-title">
           Durum ve sorumluluk
         </h2>
-        <dl className="grid gap-4 text-sm sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <dt className="text-xs text-muted">Son tarih</dt>
+            <dt className="text-sm text-muted">Son tarih</dt>
             <dd className={c.overdue ? "font-medium text-danger" : "text-fg"}>
               {isOpen ? dueText(c.due_at) : "—"}
-              <span className="block text-xs text-muted">{formatDateTime(c.due_at)}</span>
+              <span className="block text-sm text-muted">{formatDateTime(c.due_at)}</span>
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted">Açıldı</dt>
+            <dt className="text-sm text-muted">Açıldı</dt>
             <dd className="text-fg">{formatDateTime(c.created_at)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted">İlk inceleme</dt>
+            <dt className="text-sm text-muted">İlk inceleme</dt>
             <dd className="text-fg">{formatDateTime(c.first_review_at)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted">Karar</dt>
+            <dt className="text-sm text-muted">Karar</dt>
             <dd className="text-fg">{formatDateTime(c.decided_at)}</dd>
           </div>
         </dl>
@@ -164,77 +220,26 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
         )}
         {c.resolution && (
           <div className="border-t border-border pt-4">
-            <p className="text-xs text-muted">Karar gerekçesi</p>
-            <p className="mt-1 text-sm whitespace-pre-line text-fg">{c.resolution}</p>
+            <p className="text-sm text-muted">Karar gerekçesi</p>
+            <p className="mt-1 text-sm break-words whitespace-pre-line">{c.resolution}</p>
           </div>
         )}
       </section>
 
-      {canWrite && (
-        <section aria-labelledby="eylem-baslik" className="space-y-3 panel p-5">
-          <h2 id="eylem-baslik" className="eyebrow">
-            Sıradaki adım
-          </h2>
-          <CaseActions caseId={c.id} actions={c.allowed_actions} eddOpen={c.edd && !c.edd_complete} />
-          {!canDecide && (
-            <p className="text-xs text-muted">Onay ve kapanış uyum görevlisinindir; siz inceleyip yükseltebilirsiniz.</p>
-          )}
-        </section>
-      )}
-
-      {c.edd && c.edd_checklist && (
-        <section aria-labelledby="edd-baslik" className="panel p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="edd-baslik" className="eyebrow">
-              Sıkılaştırılmış inceleme listesi
-            </h2>
-            <span className="font-mono text-xs text-muted tabular-nums">
-              {eddDone}/{eddTotal} · {c.edd_template_version}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Genel bir şablondur (FATF Tavsiye 10/12 başlıkları); kurumunuzun politikasına göre uygulayın.
-            Her madde ne yapıldığı yazılarak tamamlanır.
-          </p>
-          <EddChecklist caseId={c.id} items={c.edd_checklist} editable={canWrite && isOpen} />
-        </section>
-      )}
-
-      <section aria-labelledby="yorum-baslik" className="space-y-3 panel p-5">
-        <h2 id="yorum-baslik" className="eyebrow">
-          Yorumlar
-        </h2>
-        {c.comments.length === 0 ? (
-          <p className="text-sm text-muted">Henüz yorum yok.</p>
-        ) : (
-          <ul className="space-y-3">
-            {c.comments.map((m) => (
-              <li key={m.id} className="rounded-md border border-border bg-bg p-3">
-                <p className="text-sm whitespace-pre-line text-fg">{m.body}</p>
-                <p className="mt-1 text-xs text-muted">
-                  {memberLabel(members, m.author_user_id)} · {formatDateTime(m.created_at)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-        {canWrite && <CaseCommentForm caseId={c.id} />}
-      </section>
-
-      <section aria-labelledby="gecmis-baslik" className="panel p-5">
-        <h2 id="gecmis-baslik" className="eyebrow">
+      <section aria-labelledby="gecmis-baslik" className="panel p-5 md:p-6">
+        <h2 id="gecmis-baslik" className="section-title">
           Geçmiş
         </h2>
-        <p className="mt-1 text-xs text-muted">Değiştirilemez denetim izinden okunur.</p>
+        <p className="mt-1 text-sm text-muted">Değiştirilemez denetim izinden okunur.</p>
         <ol className="mt-3 space-y-3 border-l border-border pl-4">
           {c.history.map((e) => (
             <li key={e.seq} className="relative">
-              <span aria-hidden="true" className="absolute top-1.5 -left-[1.3rem] size-2 rounded-full bg-border" />
-              <p className="text-sm text-fg">
-                <span className="font-medium">{HISTORY_LABELS[e.action] ?? e.action}</span>
+              <span aria-hidden="true" className="absolute top-1.5 -left-[1.34rem] size-2.5 rounded-full border-2 border-surface bg-muted" />
+              <p className="text-sm break-words">
+                <span className="font-semibold">{HISTORY_LABELS[e.action] ?? e.action}</span>
                 {eventText(e, c, members) && <span className="text-muted"> · {eventText(e, c, members)}</span>}
               </p>
-              <p className="text-xs text-muted">
+              <p className="text-sm text-muted">
                 {formatDateTime(e.occurred_at)} · {actorText(e, members)} ·{" "}
                 <span className="font-mono">#{e.seq}</span>
               </p>
@@ -242,6 +247,8 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
           ))}
         </ol>
       </section>
+        </div>
+      </div>
     </div>
   );
 }

@@ -84,17 +84,17 @@ export interface Member {
 
 /** Derece rozeti: renk yalnız risk tonu taşır, metin her zaman yanında (DESIGN.md). */
 export const SEVERITY_TONE: Record<Severity, string> = {
-  critical: "border-danger/40 bg-danger-soft text-danger",
-  high: "border-warning/40 bg-warning-soft text-warning",
-  info: "border-border text-muted",
+  critical: "chip-danger",
+  high: "chip-warning",
+  info: "chip-neutral",
 };
 
 export const STATUS_TONE: Record<CaseStatus, string> = {
-  new: "border-primary text-primary",
-  in_review: "border-border text-fg",
-  escalated: "border-danger/40 bg-danger-soft text-danger",
-  approved: "border-success/40 bg-success-soft text-success",
-  closed: "border-border text-muted",
+  new: "chip-warning",
+  in_review: "",
+  escalated: "chip-danger",
+  approved: "chip-success",
+  closed: "chip-neutral",
 };
 
 export const SOURCE_LABELS: Record<CaseRow["source"], string> = {

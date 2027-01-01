@@ -53,6 +53,8 @@ export interface SubjectSnapshot {
   role: string;
   country: string | null;
   identifiers: Record<string, string>;
+  /** Öznenin kütükteki kaydı; kayda bağlı olmayan öznede yoktur. */
+  entity_id?: string | null;
   /** Öznenin bu koşudaki sonucu; koşu bitmeden (ve eski kayıtlarda) yoktur. */
   outcome?: "ok" | "failed" | "truncated";
   outcome_reason?: string | null;
@@ -95,6 +97,14 @@ export interface ScreeningOverview {
   pending: number;
   confirmed: number;
   queue_total: number;
+}
+
+export type EntityState = "confirmed" | "pending" | "no_result" | "unscreened" | "dismissed" | "clear";
+
+/** Panel grafikleri: gün gün tarama ve varlıkların son sonuca göre dağılımı. */
+export interface ScreeningActivity {
+  daily: { day: string; total: number; failed: number }[];
+  entities: Record<"total" | EntityState, number>;
 }
 
 export interface DatasetState {
@@ -314,10 +324,10 @@ export function freshnessIssues(freshness: DatasetFreshness | null): string[] {
 }
 
 export const TONE_CLASSES: Record<string, string> = {
-  danger: "border-danger/40 bg-danger-soft text-danger",
-  warning: "border-warning/40 bg-warning-soft text-warning",
-  success: "border-success/40 bg-success-soft text-success",
-  neutral: "border-border text-muted",
+  danger: "chip-danger",
+  warning: "chip-warning",
+  success: "chip-success",
+  neutral: "chip-neutral",
 };
 
 /** Eşik adlarının denetçi okuyabilir karşılığı (bkz. aegis_core.screening.thresholds). */

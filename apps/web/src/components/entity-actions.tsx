@@ -6,10 +6,11 @@
 // adları yeniden yazmaz. Motor erişilemezse (502) yine bir kayıt oluşur ve kullanıcı
 // "tarama yapılamadı" uyarısını görmek üzere o kayda yönlendirilir.
 
+import { RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function EntityActions({ entityId, hasLei }: { entityId: string; hasLei: boolean }) {
+export function EntityActions({ entityId, hasLei, primary }: { entityId: string; hasLei: boolean; primary: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -70,8 +71,9 @@ export function EntityActions({ entityId, hasLei }: { entityId: string; hasLei: 
           type="button"
           disabled={busy !== null}
           onClick={screen}
-          className="btn-primary"
+          className={primary ? "btn-primary" : "btn-glass"}
         >
+          <RotateCw aria-hidden="true" className="size-4" />
           {busy === "screen" ? "Taranıyor…" : "Dosyayı tara"}
         </button>
         {hasLei && (
@@ -79,15 +81,15 @@ export function EntityActions({ entityId, hasLei }: { entityId: string; hasLei: 
             type="button"
             disabled={busy !== null}
             onClick={enrich}
-            className="btn-quiet"
+            className="btn-glass"
           >
             {busy === "gleif" ? "Sorgulanıyor…" : "GLEIF ile doğrula"}
           </button>
         )}
       </div>
-      {message !== null && <p role="status" className="text-sm text-success">{message}</p>}
+      {message !== null && <p role="status" className="text-sm text-white">{message}</p>}
       {error !== null && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-ember">
           {error}
         </p>
       )}

@@ -1,29 +1,23 @@
-import type { Metadata } from "next";
-import { JetBrains_Mono, Public_Sans } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Bricolage_Grotesque, Hanken_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
 
 import "./globals.css";
 
 // Türkçe karakterler için latin-ext şart; yoksa ş/ğ/ı yedek fonttan gelir.
-const publicSans = Public_Sans({
-  subsets: ["latin", "latin-ext"],
-  variable: "--font-public-sans",
-  display: "swap",
-});
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin", "latin-ext"],
-  variable: "--font-jetbrains",
-  display: "swap",
-});
+const hanken = Hanken_Grotesk({ subsets: ["latin", "latin-ext"], variable: "--font-hanken", display: "swap" });
+const bricolage = Bricolage_Grotesque({ subsets: ["latin", "latin-ext"], variable: "--font-bricolage", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "AEGIS", template: "%s · AEGIS" },
-  description: "KYB / kurumsal due diligence — yaptırım/PEP taraması ve denetime dayanıklı dosya.",
+  description: "Kurum doğrulama, yaptırım ve PEP taraması, denetime dayanıklı dosya.",
 };
+
+export const viewport: Viewport = { themeColor: "#efeeec", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="tr" className={`${publicSans.variable} ${jetbrains.variable}`}>
+    <html lang="tr" className={`${hanken.variable} ${bricolage.variable}`}>
       <body>{children}</body>
     </html>
   );

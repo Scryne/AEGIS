@@ -38,12 +38,12 @@ export function ExtractionRetry({ documentId }: { documentId: string }) {
         type="button"
         onClick={retry}
         disabled={busy}
-        className="rounded border border-border px-2 py-0.5 text-xs text-fg hover:bg-subtle disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
         {busy ? "Kuyruğa alınıyor…" : "Çıkarımı yeniden dene"}
       </button>
       {error !== null && (
-        <p role="alert" className="mt-1 text-xs text-danger">
+        <p role="alert" className="mt-1 text-sm text-danger">
           {error}
         </p>
       )}

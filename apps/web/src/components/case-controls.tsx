@@ -51,11 +51,11 @@ function useSubmit() {
 }
 
 const ACTION_STYLE: Record<CaseAction, string> = {
-  start_review: "bg-primary text-primary-fg",
-  escalate: "border border-danger text-danger",
-  approve: "bg-primary text-primary-fg",
-  close: "border border-border text-fg",
-  reopen: "border border-border text-fg",
+  start_review: "btn-primary",
+  escalate: "btn-dark",
+  approve: "btn-primary",
+  close: "btn-quiet",
+  reopen: "btn-quiet",
 };
 
 export function CaseActions({
@@ -107,7 +107,7 @@ export function CaseActions({
             disabled={busy}
             onClick={() => choose(a)}
             aria-pressed={pending === a}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${ACTION_STYLE[a]}`}
+            className={ACTION_STYLE[a]}
           >
             {ACTION_LABELS[a]}
           </button>
@@ -119,9 +119,9 @@ export function CaseActions({
             e.preventDefault();
             void submit(pending);
           }}
-          className="space-y-2 rounded-md border border-border bg-bg p-3"
+          className="space-y-2 rounded-card bg-subtle p-4"
         >
-          <label htmlFor={reasonId} className="block text-sm font-medium text-fg">
+          <label htmlFor={reasonId} className="block text-sm font-semibold">
             {ACTION_LABELS[pending]}: gerekçe
           </label>
           <textarea
@@ -136,7 +136,7 @@ export function CaseActions({
             className="field"
           />
           {(pending === "approve" || pending === "close") && eddOpen && (
-            <p className="text-xs text-warning">
+            <p className="text-sm text-warning">
               EDD kontrol listesi tamamlanmadan bu karar kaydedilmez.
             </p>
           )}
@@ -151,7 +151,7 @@ export function CaseActions({
             <button
               type="button"
               onClick={() => setPending(null)}
-              className="rounded-md px-3 py-1.5 text-sm text-muted hover:text-fg"
+              className="btn-quiet"
             >
               Vazgeç
             </button>
@@ -189,9 +189,9 @@ export function CaseAssign({
   const [due, setDue] = useState(dateInputValue(dueAt));
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-4">
       <div className="space-y-1">
-        <label htmlFor={assignId} className="block text-xs text-muted">
+        <label htmlFor={assignId} className="block text-sm font-semibold">
           Atanan
         </label>
         <select
@@ -216,7 +216,7 @@ export function CaseAssign({
           ))}
         </select>
         {members === null && (
-          <p role="alert" className="text-xs text-danger">
+          <p role="alert" className="text-sm text-danger">
             Ekip listesi yüklenemedi; atama için sayfayı yenileyin.
           </p>
         )}
@@ -230,7 +230,7 @@ export function CaseAssign({
           }}
         >
           {/* Özette zaten "Son tarih" var; bu alan onu değiştirmek için (2026-11-25: iki aynı etiket yan yanaydı). */}
-          <label htmlFor={dueId} className="block text-xs text-muted">
+          <label htmlFor={dueId} className="block text-sm font-semibold">
             Son tarihi değiştir
           </label>
           <div className="flex gap-2">
@@ -252,7 +252,7 @@ export function CaseAssign({
         </form>
       )}
       {error && (
-        <p role="alert" className="text-sm text-danger sm:col-span-2">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -272,7 +272,7 @@ function EddRow({ caseId, item, editable }: { caseId: string; item: ChecklistIte
         <span
           aria-hidden="true"
           className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-xs ${
-            item.done ? "border-success bg-success text-primary-fg" : "border-border text-transparent"
+            item.done ? "border-success bg-success text-white" : "border-border text-transparent"
           }`}
         >
           ✓
@@ -282,14 +282,14 @@ function EddRow({ caseId, item, editable }: { caseId: string; item: ChecklistIte
             <span className="sr-only">{item.done ? "Tamamlandı: " : "Bekliyor: "}</span>
             {item.label}
           </p>
-          {item.done && item.note && <p className="mt-0.5 text-xs text-muted">{item.note}</p>}
+          {item.done && item.note && <p className="mt-0.5 text-sm text-muted">{item.note}</p>}
         </div>
         {editable && !editing && (
           <button
             type="button"
             onClick={() => (item.done ? void run(`/api/v1/cases/${caseId}/edd/${item.key}`, "PUT", { done: false }) : setEditing(true))}
             disabled={busy}
-            className="inline-flex min-h-6 shrink-0 items-center text-xs text-primary underline disabled:opacity-50"
+            className="inline-flex min-h-8 shrink-0 items-center text-sm link disabled:opacity-50"
           >
             {item.done ? "Geri al" : "Tamamla"}
           </button>
@@ -330,14 +330,14 @@ function EddRow({ caseId, item, editable }: { caseId: string; item: ChecklistIte
               setNote(item.note ?? "");
               setEditing(false);
             }}
-            className="px-3 py-1.5 text-sm text-muted hover:text-fg"
+            className="btn-quiet"
           >
             Vazgeç
           </button>
         </form>
       )}
       {error && (
-        <p role="alert" className="ml-8 text-xs text-danger">
+        <p role="alert" className="ml-8 text-sm text-danger">
           {error}
         </p>
       )}
@@ -355,7 +355,7 @@ export function EddChecklist({
   editable: boolean;
 }) {
   return (
-    <ul className="divide-y divide-border">
+    <ul className="rows">
       {items.map((item) => (
         <EddRow key={item.key} caseId={caseId} item={item} editable={editable} />
       ))}
@@ -456,7 +456,7 @@ export function CaseCreate({ entityId }: { entityId: string }) {
     <form onSubmit={submit} className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
         <div className="space-y-1">
-          <label htmlFor={titleId} className="block text-xs text-muted">
+          <label htmlFor={titleId} className="block text-sm font-semibold">
             Konu
           </label>
           <input
@@ -471,7 +471,7 @@ export function CaseCreate({ entityId }: { entityId: string }) {
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={sevId} className="block text-xs text-muted">
+          <label htmlFor={sevId} className="block text-sm font-semibold">
             Derece
           </label>
           <select
@@ -487,7 +487,7 @@ export function CaseCreate({ entityId }: { entityId: string }) {
         </div>
       </div>
       <div className="space-y-1">
-        <label htmlFor={noteId} className="block text-xs text-muted">
+        <label htmlFor={noteId} className="block text-sm font-semibold">
           İlk not (isteğe bağlı)
         </label>
         <textarea
@@ -507,7 +507,7 @@ export function CaseCreate({ entityId }: { entityId: string }) {
         >
           {busy ? "Açılıyor…" : "Vakayı aç"}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="px-3 py-1.5 text-sm text-muted hover:text-fg">
+        <button type="button" onClick={() => setOpen(false)} className="btn-quiet">
           Vazgeç
         </button>
       </div>

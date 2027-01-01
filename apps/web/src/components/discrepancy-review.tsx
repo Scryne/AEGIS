@@ -55,33 +55,33 @@ export function DiscrepancyReview({
   }
 
   return (
-    <li className={`rounded-card border bg-bg p-3 ${SEVERITY_CLASSES[discrepancy.severity]}`}>
+    <li className="rounded-card bg-subtle p-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-sm font-medium">{attributeLabel(discrepancy.attribute_name)}</div>
-        <span className="shrink-0 rounded border px-2 py-0.5 text-xs">
+        <div className="font-semibold">{attributeLabel(discrepancy.attribute_name)}</div>
+        <span className={`chip shrink-0 ${SEVERITY_CLASSES[discrepancy.severity] ?? "chip-neutral"}`}>
           {SEVERITY_LABELS[discrepancy.severity] ?? discrepancy.severity}
         </span>
       </div>
 
-      <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
-        <div>
+      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div className="rounded-md bg-surface p-3">
           <dt className="text-muted">Beyan</dt>
-          <dd className="text-fg">{discrepancy.declared_value}</dd>
+          <dd className="font-semibold break-words">{discrepancy.declared_value}</dd>
         </div>
-        <div>
+        <div className="rounded-md bg-surface p-3">
           <dt className="text-muted">
             {SOURCE_LABELS[discrepancy.observed_source_type] ?? discrepancy.observed_source_type}
           </dt>
-          <dd className="text-fg">{discrepancy.observed_value}</dd>
+          <dd className="font-semibold break-words">{discrepancy.observed_value}</dd>
         </div>
       </dl>
 
       {discrepancy.observed_source_ref !== null && (
-        <p className="mt-1 text-[11px] text-muted">Kaynak: {discrepancy.observed_source_ref}</p>
+        <p className="mt-1 text-sm text-muted">Kaynak: {discrepancy.observed_source_ref}</p>
       )}
 
       {discrepancy.status !== "open" ? (
-        <p className="mt-2 text-xs text-muted">
+        <p className="mt-2 text-sm text-muted">
           <span className="font-medium">
             {discrepancy.status === "accepted" ? "Kabul edildi" : "Düzeltildi"}:
           </span>{" "}

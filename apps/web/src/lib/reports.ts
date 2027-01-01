@@ -84,10 +84,10 @@ export function reportFile(report: Report): { href: string; fallbackName: string
 
 /** Risk seviyesinin kenarlık/metin sınıfı — renkler tasarım belirteçlerinden (R7). */
 export const RISK_CLASSES: Record<RiskLevel, string> = {
-  high: "border-danger/40 bg-danger-soft text-danger",
-  elevated: "border-warning/40 bg-warning-soft text-warning",
-  unknown: "border-border text-muted",
-  standard: "border-success/40 bg-success-soft text-success",
+  high: "chip-danger",
+  elevated: "chip-warning",
+  unknown: "chip-neutral",
+  standard: "chip-success",
 };
 
 export const FORMAT_LABELS: Record<string, string> = {

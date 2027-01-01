@@ -1,12 +1,25 @@
 "use client";
 
-import { Wordmark } from "@/components/nav-links";
+import { KapiDuzeni } from "@/components/kapi-duzeni";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 
 import { apiError } from "@/lib/api-error";
 import { safeNext } from "@/lib/oturum";
+
+/** Giriş sayfasına neden düşüldüğü; `?oturum=` ile gelir. */
+const NOTICES: Record<string, { text: string; tone: string }> = {
+  bitti: {
+    text: "Oturumunuz sona erdi; kaldığınız sayfaya dönmek için yeniden giriş yapın.",
+    tone: "bg-warning-soft text-warning",
+  },
+  kapandi: { text: "Çıkış yaptınız. Oturumunuz sunucuda da kapatıldı.", tone: "bg-success-soft text-success" },
+  yarim: {
+    text: "Bu tarayıcıdan çıkış yapıldı, ama oturum sunucuda kapatılamadı; süresi dolunca kendiliğinden biter.",
+    tone: "bg-warning-soft text-warning",
+  },
+};
 
 function LoginForm() {
   const router = useRouter();
@@ -15,6 +28,9 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const reason = searchParams.get("oturum");
+  const notice = reason !== null && Object.hasOwn(NOTICES, reason) ? NOTICES[reason] : undefined;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -44,35 +60,16 @@ function LoginForm() {
   }
 
   return (
-    <main className="grid min-h-dvh grid-rows-[auto_1fr] md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-1">
-      <section className="flex flex-col justify-between gap-8 bg-ink px-6 py-5 text-ink-fg md:p-12">
-        <Wordmark inverse />
-        <div className="hidden md:block">
-          <p className="max-w-md text-2xl leading-snug font-semibold text-balance">
-            Kararı siz verirsiniz. AEGIS her kararı kanıtıyla belgeler.
-          </p>
-          <ul className="mt-6 max-w-md space-y-2.5 text-sm text-ink-muted">
-            <li>Sonuç vermeyen tarama hiçbir zaman temiz görünmez.</li>
-            <li>Her eşleşme skoru, nedeni ve kaynağıyla gelir.</li>
-            <li>Her eylem değiştirilemez denetim izine yazılır.</li>
-          </ul>
-        </div>
-        <p className="hidden text-xs text-ink-muted md:block">
-          MASAK yükümlüleri için kurum doğrulama ve tarama çalışma alanı.
-        </p>
-      </section>
-      <div className="flex items-center justify-center p-6 md:p-12">
-      <div className="w-full max-w-sm">
-        <h1 className="page-title mb-1">Giriş yap</h1>
-        <p className="mb-6 text-sm text-muted">Kurum hesabınızla devam edin.</p>
-        {searchParams.get("oturum") === "bitti" && error === null && (
-          <p role="status" className="mb-4 text-sm text-warning">
-            Oturumunuz sona erdi; kaldığınız sayfaya dönmek için yeniden giriş yapın.
+    <KapiDuzeni baslik="Giriş yap">
+        <p className="mb-6 text-muted">Kurum hesabınızla devam edin.</p>
+        {notice !== undefined && error === null && (
+          <p role="status" className={`mb-5 rounded-card p-4 text-sm ${notice.tone}`}>
+            {notice.text}
           </p>
         )}
         <form onSubmit={onSubmit} className="space-y-4" aria-describedby={error !== null ? "giris-hatasi" : undefined}>
           <div className="space-y-1.5">
-            <label htmlFor="email" className="text-sm font-medium text-fg">
+            <label htmlFor="email" className="text-sm font-semibold">
               E-posta
             </label>
             <input
@@ -86,7 +83,7 @@ function LoginForm() {
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="password" className="text-sm font-medium text-fg">
+            <label htmlFor="password" className="text-sm font-semibold">
               Parola
             </label>
             <input
@@ -115,9 +112,7 @@ function LoginForm() {
             Parolamı unuttum
           </Link>
         </form>
-      </div>
-      </div>
-    </main>
+    </KapiDuzeni>
   );
 }
 

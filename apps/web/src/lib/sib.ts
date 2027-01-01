@@ -137,9 +137,9 @@ export const SIB_STATUS_LABELS: Record<SibStatus, string> = {
 };
 
 export const SIB_STATUS_TONE: Record<SibStatus, string> = {
-  taslak: "border-warning text-warning",
-  disa_aktarildi: "border-success text-success",
-  iptal: "border-border text-muted",
+  taslak: "chip-warning",
+  disa_aktarildi: "chip-success",
+  iptal: "chip-neutral",
 };
 
 /** Yalnız sahip ve uyum görevlisi: bildirimin varlığı bile gizlidir (5549 s.K. m.4/2). */

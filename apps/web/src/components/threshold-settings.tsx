@@ -144,7 +144,7 @@ export function ThresholdSettings({ initial, canEdit }: { initial: Thresholds; c
         <div className="grid gap-4 sm:grid-cols-3">
           {FIELDS.map((field) => (
             <label key={field.key} className="block space-y-1.5">
-              <span className="block text-sm font-medium text-fg">{field.label}</span>
+              <span className="block text-sm font-semibold">{field.label}</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -154,9 +154,9 @@ export function ThresholdSettings({ initial, canEdit }: { initial: Thresholds; c
                 value={values[field.key]}
                 onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}
                 aria-invalid={Boolean(invalid)}
-                className="field font-mono tabular-nums"
+                className="field"
               />
-              <span className="block text-xs text-muted">{field.hint}</span>
+              <span className="block text-sm font-normal text-muted">{field.hint}</span>
             </label>
           ))}
         </div>
@@ -164,7 +164,7 @@ export function ThresholdSettings({ initial, canEdit }: { initial: Thresholds; c
         {canEdit && (
           <>
             <label htmlFor={noteId} className="block space-y-1.5">
-              <span className="block text-sm font-medium text-fg">Gerekçe</span>
+              <span className="block text-sm font-semibold">Gerekçe</span>
               <textarea
                 id={noteId}
                 rows={2}
@@ -174,13 +174,13 @@ export function ThresholdSettings({ initial, canEdit }: { initial: Thresholds; c
                 placeholder="Ör. Kalite ölçümü 0,70'te onaylı eşleşme kaybı olmadığını gösterdi (42 karar)."
                 className="field resize-y"
               />
-              <span className="block text-xs text-muted">Denetim izine değişiklikle birlikte yazılır.</span>
+              <span className="block text-sm font-normal text-muted">Denetim izine değişiklikle birlikte yazılır.</span>
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" disabled={busy || !changed} className="btn-primary">
                 {busy ? "Kaydediliyor…" : "Eşik bandını kaydet"}
               </button>
-              {!changed && <span className="text-xs text-muted">Kaydetmek için bir değeri değiştirin.</span>}
+              {!changed && <span className="text-sm text-muted">Kaydetmek için bir değeri değiştirin.</span>}
             </div>
           </>
         )}

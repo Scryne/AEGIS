@@ -1,11 +1,15 @@
 // Varlıklar — kütük listesi, arama ve yeni kayıt.
 
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
+import { Baslik } from "@/components/baslik";
 import { EntityForm } from "@/components/entity-form";
 import { LoadFailed, Pager, parseOffset } from "@/components/notices";
 import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser } from "@/lib/server/user";
+import { initials } from "@/lib/metin";
+import { countryName } from "@/lib/ulkeler";
 import type { Discrepancy, EntityList } from "@/lib/entities";
 
 export const metadata = { title: "Varlıklar" };
@@ -37,99 +41,113 @@ export default async function EntitiesPage({
   ]);
   const canWrite = user.role !== "auditor";
   const openDiscrepancies = discrepancies ?? [];
+  const first = openDiscrepancies[0];
   // Tek bağlantı ilk dosyayı açar; kaç dosya etkilendiği de söylenir.
   const affected = new Set(openDiscrepancies.map((d) => d.entity_id)).size;
 
-  return (
-    <div className="page space-y-6">
-      <div>
-        <h1 className="page-title">Varlıklar</h1>
-        <p className="text-sm text-muted">
-          Şirket ve kişi kayıtları; belgeler, bağlar ve kaynak referansları.
-        </p>
-      </div>
+  const n = (value: number | undefined) => (value === undefined ? "—" : value.toLocaleString("tr-TR"));
 
-      {/* Açık tutarsızlık, dosyanın "hazır" görünmesini engelleyen bir bulgudur —
-          listeden önce gösterilir. */}
-      {openDiscrepancies.length > 0 && (
-        <Link
-          href={`/entities/${openDiscrepancies[0].entity_id}`}
-          className="block rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning"
-        >
-          <strong className="font-semibold">
-            {openDiscrepancies.length} açık tutarsızlık var.
-          </strong>{" "}
-          Beyan ile belge/kütük verisi çelişen {affected} dosya inceleme bekliyor; ilkini açın.
+  return (
+    <div className="page">
+      <Baslik
+        baslik="Varlıklar"
+        aciklama="Şirket ve kişi kayıtları; belgeler, bağlar ve kaynak referansları."
+        sayilar={[
+          { deger: n(list?.total), etiket: query ? `“${query}” aramasına uyan kayıt` : "kayıt" },
+          { deger: n(discrepancies?.length), etiket: "açık tutarsızlık", href: first ? `/entities/${first.entity_id}` : undefined },
+          { deger: n(discrepancies === null ? undefined : affected), etiket: "tutarsızlığı olan dosya" },
+        ]}
+      />
+
+      {/* Açık tutarsızlık, dosyanın "hazır" görünmesini engelleyen bir bulgudur; listeden önce gösterilir. */}
+      {first && (
+        <Link href={`/entities/${first.entity_id}`} className="panel flex items-center justify-between gap-4 bg-warning-soft p-5 text-warning">
+          <span>
+            <strong className="font-semibold">{openDiscrepancies.length} açık tutarsızlık var.</strong> Beyan ile belge/kütük
+            verisi çelişen {affected} dosya inceleme bekliyor; ilkini açın.
+          </span>
+          <ArrowRight aria-hidden="true" className="size-5 shrink-0" />
         </Link>
       )}
       {discrepancies === null && <LoadFailed what="Açık tutarsızlıklar" />}
 
-      <section className="panel p-5">
-        <form method="get" role="search" className="flex gap-2">
-          <input
-            type="search"
-            name="q"
-            aria-label="Unvan ya da ad ile ara"
-            defaultValue={query}
-            placeholder="Unvan ya da ad ile ara…"
-            className="flex-1 field w-auto"
-          />
-          <button
-            type="submit"
-            className="rounded-md border border-border px-3 py-2 text-sm text-fg"
-          >
-            Ara
-          </button>
-        </form>
-      </section>
-
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      {canWrite && (
-        <section className="panel p-5">
-          <h2 className="mb-4 eyebrow">
-            Yeni kayıt
-          </h2>
-          <EntityForm />
-        </section>
-      )}
-
-      <section className="panel p-5">
-        <h2 className="mb-3 eyebrow">
-          Kayıtlı varlıklar {list !== null && `(${list.total})`}
-        </h2>
-        {list === null ? (
-          <LoadFailed what="Varlıklar" />
-        ) : list.items.length === 0 ? (
-          <p className="text-sm text-muted">
-            {query ? "Aramanıza uyan kayıt yok." : "Henüz kayıt yok."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {list.items.map((entity) => (
-              <li key={entity.id} className="py-3">
-                <Link href={`/entities/${entity.id}`} className="block hover:opacity-80">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-medium text-fg">{entity.name}</div>
-                      <div className="mt-0.5 font-mono text-xs text-muted">
+      <div className="deck">
+        <section className={`panel p-5 md:p-6 ${canWrite ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12"}`} aria-labelledby="liste-baslik">
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="liste-baslik" className="section-title shrink-0">
+              Kayıtlı varlıklar
+            </h2>
+            <form method="get" role="search" className="flex w-full gap-2 sm:max-w-sm">
+              <input
+                type="search"
+                name="q"
+                aria-label="Unvan ya da ad ile ara"
+                defaultValue={query}
+                placeholder="Unvan ya da ad ile ara…"
+                className="field min-w-0"
+              />
+              <button type="submit" className="btn-quiet">
+                Ara
+              </button>
+            </form>
+          </div>
+          {list === null ? (
+            <LoadFailed what="Varlıklar" />
+          ) : list.items.length === 0 ? (
+            <p className="py-6 text-sm text-muted">
+              {query ? "Aramanıza uyan kayıt yok." : offset > 0 ? "Bu sayfada kayıt yok." : "Henüz kayıt yok."}
+              {query && (
+                <>
+                  {" "}
+                  <Link href="/entities" className="link">
+                    Aramayı temizle
+                  </Link>
+                </>
+              )}
+            </p>
+          ) : (
+            <ul className="rows">
+              {list.items.map((entity) => (
+                <li key={entity.id}>
+                  <Link href={`/entities/${entity.id}`} className="row-link -mx-3 flex items-center gap-3.5 px-3 py-3">
+                    <span
+                      aria-hidden="true"
+                      className={`grid size-10 shrink-0 place-items-center bg-subtle text-sm font-semibold ${entity.schema_type === "Person" ? "rounded-full" : "rounded-md"}`}
+                    >
+                      {initials(entity.name)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold break-words">{entity.name}</span>
+                      <span className="block text-sm text-muted">
                         {entity.national_id_unreadable
                           ? "kimlik numarası bu anahtarla okunamıyor"
                           : (entity.tax_number ?? entity.national_id_masked ?? "tanımlayıcı yok")}
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded border border-border px-2 py-0.5 text-xs text-muted">
-                      {entity.schema_type === "Person" ? "Gerçek kişi" : "Tüzel kişi"}
+                        {countryName(entity.country) && ` · ${countryName(entity.country)}`}
+                      </span>
                     </span>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+                    <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">
+                      {entity.status === "merged" && <span className="chip chip-warning">Birleştirildi</span>}
+                      {entity.monitored && <span className="chip chip-neutral max-sm:hidden">İzlemede</span>}
+                      <span className="chip chip-neutral">{entity.schema_type === "Person" ? "Kişi" : "Şirket"}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {list !== null && (
+            <Pager offset={offset} shown={list.items.length} total={list.total} pageSize={PAGE_SIZE} hrefFor={hrefFor} />
+          )}
+        </section>
+
+        {canWrite && (
+          <section className="panel p-5 md:p-6 lg:col-span-5 xl:col-span-4" aria-labelledby="yeni-baslik">
+            <h2 id="yeni-baslik" className="section-title mb-4">
+              Yeni kayıt
+            </h2>
+            <EntityForm />
+          </section>
         )}
-        {list !== null && (
-          <Pager offset={offset} shown={list.items.length} total={list.total} pageSize={PAGE_SIZE} hrefFor={hrefFor} />
-        )}
-      </section>
       </div>
     </div>
   );

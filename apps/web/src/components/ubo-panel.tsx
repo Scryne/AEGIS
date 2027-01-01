@@ -17,9 +17,9 @@ import type { UboComputation, UboPerson } from "@/lib/ubo";
 import { BASIS_LABELS, NODE_H, NODE_W, STATUS_LABELS, edgeKey, layout } from "@/lib/ubo";
 
 const STATUS_TONE: Record<UboComputation["status"], string> = {
-  determined: "border-success/40 bg-success-soft text-success",
-  not_determinable: "border-danger/40 bg-danger-soft text-danger",
-  none_found: "border-warning/40 bg-warning-soft text-warning",
+  determined: "chip-success",
+  not_determinable: "chip-danger",
+  none_found: "chip-warning",
 };
 
 function clip(text: string, max = 28): string {
@@ -45,7 +45,7 @@ function UboGraph({ data, target }: { data: UboComputation; target: string }) {
 
   const pad = 12;
   return (
-    <div className="relative overflow-x-auto rounded-card border border-border bg-bg p-2">
+    <div className="relative overflow-x-auto rounded-card bg-subtle p-3">
       <svg
         role="img"
         aria-label="Sahiplik grafı"
@@ -114,7 +114,7 @@ function UboGraph({ data, target }: { data: UboComputation; target: string }) {
                 markerEnd={`url(#ok-${tone})`}
               />
               <rect x={midX - 26} y={midY - 9} width={52} height={18} rx={9} fill="var(--color-surface)" stroke="var(--color-border)" />
-              <text x={midX} y={midY + 4} textAnchor="middle" className="fill-fg font-mono text-[10px]">
+              <text x={midX} y={midY + 4} textAnchor="middle" className="fill-fg font-mono text-xs">
                 {label}
               </text>
             </g>
@@ -154,13 +154,60 @@ function UboGraph({ data, target }: { data: UboComputation; target: string }) {
               <text x={node.x + NODE_W / 2} y={node.y + 22} textAnchor="middle" className="fill-fg text-[12px] font-medium">
                 {clip(node.name)}
               </text>
-              <text x={node.x + NODE_W / 2} y={node.y + 38} textAnchor="middle" className="fill-muted text-[10px]">
+              <text x={node.x + NODE_W / 2} y={node.y + 38} textAnchor="middle" className="fill-muted text-xs">
                 {sub}
               </text>
             </a>
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** Doğrudan ortakların payı tek çubukta; kime ait olduğu bilinmeyen kısım taranmış doku. */
+function PayCubugu({ data, target }: { data: UboComputation; target: string }) {
+  const names = new Map(data.nodes.map((n) => [n.id, n.name]));
+  const unresolved = new Set(data.unresolved.map((u) => u.entity_id));
+  const owners = data.edges
+    .filter((e) => e.kind === "ownership" && e.owned === target && Number(e.percent) > 0)
+    .map((e) => ({ id: e.owner, name: names.get(e.owner) ?? "Adsız kayıt", share: Number(e.percent), open: unresolved.has(e.owner) }))
+    .sort((a, b) => b.share - a.share);
+  if (owners.length === 0) return null;
+  const rest = Math.max(0, 100 - owners.reduce((sum, o) => sum + o.share, 0));
+  const pct = (v: number) => `%${v.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`;
+  const tones = ["bg-fg", "bg-[#6d655b]", "bg-[#a39b90]"];
+  return (
+    <div>
+      <div aria-hidden="true" className="flex h-9 gap-1">
+        {owners.map((o, i) => (
+          <i key={o.id} className={`rounded-md ${o.open ? "unknown" : tones[Math.min(i, tones.length - 1)]}`} style={{ flex: `${o.share} 1 0` }} />
+        ))}
+        {rest > 0.005 && <i className="unknown rounded-md" style={{ flex: `${rest} 1 0` }} />}
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-x-7 gap-y-2">
+        {owners.map((o, i) => (
+          <li key={o.id} className="flex max-w-64 min-w-0 items-start gap-2">
+            <i aria-hidden="true" className={`mt-1.5 size-3 shrink-0 rounded-sm ${o.open ? "unknown" : tones[Math.min(i, tones.length - 1)]}`} />
+            <span className="min-w-0">
+              <span className="display block text-xl leading-tight">{pct(o.share)}</span>
+              <span className="block text-sm break-words text-muted">
+                {o.name}
+                {o.open && ", arkası bilinmiyor"}
+              </span>
+            </span>
+          </li>
+        ))}
+        {rest > 0.005 && (
+          <li className="flex items-start gap-2">
+            <i aria-hidden="true" className="unknown mt-1.5 size-3 shrink-0 rounded-sm" />
+            <span>
+              <span className="display block text-xl leading-tight">{pct(rest)}</span>
+              <span className="block text-sm text-muted">Sahibi kayıtlı değil</span>
+            </span>
+          </li>
+        )}
+      </ul>
     </div>
   );
 }
@@ -232,14 +279,14 @@ export function UboPanel({
   const thresholdText = computation?.inclusive ? `%${limit} ve üzeri` : `%${limit} üzeri (tam %${limit} dahil değil)`;
 
   return (
-    <section className="space-y-4 panel p-5" aria-labelledby="ubo-baslik">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="ubo-baslik" className="eyebrow">
-            Gerçek faydalanıcı
+    <section className="space-y-4 panel p-5 md:p-6" aria-labelledby="ubo-baslik">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+        <div className="min-w-0">
+          <h2 id="ubo-baslik" className="section-title">
+            Şirketin arkasında kim var?
           </h2>
-          <p className="mt-1 text-xs text-muted">
-            Sahiplik zincirindeki paylar katman katman çarpılır; eşik {thresholdText}. Kimse
+          <p className="mt-1 max-w-[75ch] text-sm text-muted">
+            Gerçek faydalanıcı hesabı: sahiplik zincirindeki paylar katman katman çarpılır; eşik {thresholdText}. Kimse
             eşiği aşmıyorsa kontrol sahipleri, o da yoksa üst düzey yöneticiler gösterilir.
           </p>
         </div>
@@ -248,7 +295,7 @@ export function UboPanel({
             type="button"
             onClick={compute}
             disabled={busy !== null}
-            className="btn-primary"
+            className={computation && !computation.stale ? "btn-quiet btn-small shrink-0" : "btn-primary shrink-0"}
           >
             {busy === "compute" ? "Hesaplanıyor…" : computation ? "Yeniden hesapla" : "UBO'yu hesapla"}
           </button>
@@ -262,7 +309,7 @@ export function UboPanel({
       )}
 
       {computation?.stale === true && (
-        <p role="status" className="rounded-card border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+        <p role="status" className="rounded-card bg-warning-soft p-3 text-sm text-warning">
           Ortaklık kayıtları bu hesaptan sonra değişti; aşağıdaki sonuç güncel değil. Yeniden hesaplayın.
         </p>
       )}
@@ -276,8 +323,8 @@ export function UboPanel({
         </p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className={`rounded-full border px-2 py-0.5 font-medium ${STATUS_TONE[computation.status]}`}>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className={`chip ${STATUS_TONE[computation.status]}`}>
               {STATUS_LABELS[computation.status]}
             </span>
             <span className="text-muted">
@@ -292,36 +339,38 @@ export function UboPanel({
             )}
           </div>
 
+          <PayCubugu data={computation} target={entityId} />
+
           {computation.nodes.length > 1 && <UboGraph data={computation} target={entityId} />}
 
           {computation.ubos.length > 0 && (
-            <ul className="divide-y divide-border">
+            <ul className="rows">
               {computation.ubos.map((ubo) => (
                 <li key={ubo.entity_id} className="flex flex-wrap items-start justify-between gap-3 py-2">
                   <div className="min-w-0">
-                    <Link href={`/entities/${ubo.entity_id}`} className="text-sm font-medium text-fg underline">
+                    <Link href={`/entities/${ubo.entity_id}`} className="font-semibold underline underline-offset-3">
                       {ubo.name}
                     </Link>
-                    <div className="text-xs text-muted">
+                    <div className="text-sm text-muted">
                       {BASIS_LABELS[ubo.basis]}
                       {ubo.basis === "ownership" &&
                         ` · etkin pay %${Number(ubo.effective_percent).toLocaleString("tr-TR", { maximumFractionDigits: 4 })}`}
                     </div>
                     {ubo.paths.map((path) => (
-                      <div key={path.join(">")} className="text-xs text-muted">
+                      <div key={path.join(">")} className="text-sm text-muted">
                         {path.map((id) => names.get(id) ?? id).join(" → ")}
                       </div>
                     ))}
                   </div>
                   {computation.unscreened_ubo_ids.includes(ubo.entity_id) && (
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-warning">Henüz taranmadı</span>
+                      <span className="text-sm text-warning">Henüz taranmadı</span>
                       {canWrite && (
                         <button
                           type="button"
                           onClick={() => screen(ubo.entity_id)}
                           disabled={busy !== null}
-                          className="rounded-md border border-border px-2 py-1 text-xs text-fg hover:border-primary disabled:opacity-60"
+                          className="btn-quiet btn-small"
                         >
                           {busy === ubo.entity_id ? "Taranıyor…" : "Tara"}
                         </button>
@@ -334,9 +383,9 @@ export function UboPanel({
           )}
 
           {(computation.unresolved.length > 0 || computation.cycles.length > 0) && (
-            <div className="space-y-2 rounded-card border border-warning p-3 text-sm">
+            <div className="space-y-2 rounded-card bg-warning-soft p-4 text-sm">
               <p className="font-medium text-fg">Zincirin çözülemeyen kısmı</p>
-              <ul className="space-y-1 text-xs text-muted">
+              <ul className="space-y-1 text-sm">
                 {computation.unresolved.map((item) => (
                   <li key={`${item.entity_id}-${item.reason}`}>
                     <Link href={`/entities/${item.entity_id}`} className="text-fg underline">
@@ -353,7 +402,7 @@ export function UboPanel({
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-muted">
+              <p className="text-sm text-muted">
                 Belirlenemeyen pay, MASAK açısından kendi başına bir işarettir; eksik ortaklık
                 bilgisini isteyip kaydettikten sonra yeniden hesaplayın.
               </p>

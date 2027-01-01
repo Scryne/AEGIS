@@ -111,7 +111,7 @@ export function BatchControls({
             type="button"
             disabled={busy}
             onClick={() => act("cancel", () => "İptal edildi; bekleyen satırlar taranmayacak.")}
-            className="rounded-md px-3 py-1.5 text-sm text-muted hover:text-danger disabled:opacity-50"
+            className="btn-quiet"
           >
             İptal et
           </button>
@@ -155,7 +155,7 @@ function ResolveRow({ batchId, row }: { batchId: string; row: BatchRow }) {
     router.refresh();
   }
   return (
-    <div className="mt-2 space-y-2 rounded-md border border-warning bg-warning/5 p-3">
+    <div className="mt-2 space-y-2 rounded-card bg-warning-soft p-4">
       <p className="text-xs text-fg">
         Kütükte benzer kayıt var; aynı müşteri mi? Seçtiğiniz kayıt taranır.
       </p>
@@ -166,7 +166,7 @@ function ResolveRow({ batchId, row }: { batchId: string; row: BatchRow }) {
               type="button"
               disabled={busy || c.conflicting_identifier !== null}
               onClick={() => resolve(c.entity_id)}
-              className="rounded border border-border bg-surface px-2 py-1 font-medium text-fg disabled:opacity-50"
+              className="btn-quiet btn-small"
             >
               Bu kayıt
             </button>
@@ -181,12 +181,12 @@ function ResolveRow({ batchId, row }: { batchId: string; row: BatchRow }) {
         type="button"
         disabled={busy}
         onClick={() => resolve(null)}
-        className="rounded border border-border bg-surface px-2 py-1 text-xs font-medium text-fg disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
         Hiçbiri: yeni varlık aç
       </button>
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -244,7 +244,7 @@ export function BatchRowsTable({
             type="button"
             disabled={busy || selected.size === 0}
             onClick={() => bulk("open_case")}
-            className="rounded-md border border-border px-3 py-1.5 font-medium text-fg disabled:opacity-50"
+            className="btn-quiet btn-small"
           >
             Seçilenler için vaka aç
           </button>
@@ -252,7 +252,7 @@ export function BatchRowsTable({
             type="button"
             disabled={busy || selected.size === 0}
             onClick={() => bulk("monitor")}
-            className="rounded-md border border-border px-3 py-1.5 font-medium text-fg disabled:opacity-50"
+            className="btn-quiet btn-small"
           >
             Seçilenleri izlemeye al
           </button>
@@ -268,32 +268,32 @@ export function BatchRowsTable({
           {error}
         </p>
       )}
-      <div className="relative overflow-x-auto panel">
-        <table className="w-full min-w-[44rem] text-left text-sm">
+      <div className="relative overflow-x-auto">
+        <table className="data-table min-w-[44rem]">
           <caption className="sr-only">Toplu tarama sonuçları</caption>
-          <thead className="bg-bg text-xs text-muted">
+          <thead>
             <tr>
               {canWrite && (
-                <th className="w-10 px-3 py-2">
+                <th scope="col">
                   <span className="sr-only">Seç</span>
                 </th>
               )}
-              <th className="px-3 py-2 font-medium">Satır</th>
-              <th className="px-3 py-2 font-medium">Ad / unvan</th>
-              <th className="px-3 py-2 font-medium">Sonuç</th>
-              <th className="px-3 py-2 text-right font-medium">Aday</th>
-              <th className="px-3 py-2 text-right font-medium">En yüksek</th>
-              <th className="px-3 py-2 font-medium">Durum</th>
+              <th scope="col">Satır</th>
+              <th scope="col">Ad / unvan</th>
+              <th scope="col">Sonuç</th>
+              <th scope="col" className="text-right">Aday</th>
+              <th scope="col" className="text-right">En yüksek</th>
+              <th scope="col">Durum</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody>
             {rows.map((r) => {
               const risk = rowRisk(r);
               const canSelect = canWrite && r.status === "done" && r.entity_id;
               return (
                 <tr key={r.id} className="align-top">
                   {canWrite && (
-                    <td className="px-3 py-2">
+                    <td>
                       {canSelect && (
                         <input
                           type="checkbox"
@@ -305,8 +305,8 @@ export function BatchRowsTable({
                       )}
                     </td>
                   )}
-                  <td className="px-3 py-2 font-mono text-xs text-muted tabular-nums">{r.row_no}</td>
-                  <td className="px-3 py-2">
+                  <td className="text-muted">{r.row_no}</td>
+                  <td>
                     {r.entity_id ? (
                       <Link href={`/entities/${r.entity_id}`} className="font-medium text-fg underline">
                         {r.data.name}
@@ -314,7 +314,7 @@ export function BatchRowsTable({
                     ) : (
                       <span className="font-medium text-fg">{r.data.name || "—"}</span>
                     )}
-                    <span className="block text-xs text-muted">
+                    <span className="block text-sm font-normal text-muted">
                       {r.data.schema_type === "Person" ? "Kişi" : "Şirket"}
                       {r.data.tax_number && ` · VKN ${r.data.tax_number}`}
                       {r.data.external_ref && ` · ${r.data.external_ref}`}
@@ -322,26 +322,26 @@ export function BatchRowsTable({
                     </span>
                     {r.status === "needs_review" && canWrite && <ResolveRow batchId={batchId} row={r} />}
                   </td>
-                  <td className="px-3 py-2">
-                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${risk.tone}`}>
+                  <td>
+                    <span className={`chip ${risk.tone}`}>
                       {risk.label}
                     </span>
                     {r.screening_id && (
-                      <Link href={`/screenings/${r.screening_id}`} className="mt-1 inline-flex min-h-6 items-center text-xs text-primary underline">
+                      <Link href={`/screenings/${r.screening_id}`} className="mt-1 flex w-fit min-h-8 items-center text-sm link">
                         Taramayı aç
                       </Link>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">{r.candidate_count ?? "—"}</td>
-                  <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
+                  <td className="text-right">{r.candidate_count ?? "—"}</td>
+                  <td className="text-right">
                     {r.top_score != null ? formatScore(r.top_score) : "—"}
                   </td>
-                  <td className="px-3 py-2">
-                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${ROW_STATUS_TONE[r.status]}`}>
+                  <td>
+                    <span className={`chip ${ROW_STATUS_TONE[r.status]}`}>
                       {ROW_STATUS_LABELS[r.status]}
                     </span>
                     {(r.errors.length > 0 || r.error || r.duplicate_of) && (
-                      <span className="mt-1 block max-w-56 text-xs text-muted">
+                      <span className="mt-1 block max-w-56 text-sm text-muted">
                         {r.errors.join(" ") || r.error || `${r.duplicate_of}. satırın tekrarı`}
                       </span>
                     )}

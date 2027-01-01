@@ -64,3 +64,19 @@ export async function refreshAccess(refreshToken: string, forwardedFor: string |
     return { kind: "unavailable" };
   }
 }
+
+/** Oturumu sunucuda kapatır. `false`: sunucu onaylamadı, jeton süresi dolana kadar geçerli kalabilir. */
+export async function revokeSession(refreshToken: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/auth/logout`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

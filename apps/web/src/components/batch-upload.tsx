@@ -103,7 +103,7 @@ export function BatchUpload() {
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <label htmlFor={fileId} className="block text-sm font-medium text-fg">
+        <label htmlFor={fileId} className="block text-sm font-semibold">
           CSV dosyası
         </label>
         <input
@@ -125,7 +125,7 @@ export function BatchUpload() {
           }}
           className="block w-full text-sm text-muted file:mr-3 file:min-h-9 file:rounded-md file:border file:border-border-strong file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-fg hover:file:bg-subtle"
         />
-        <p className="text-xs text-muted">
+        <p className="text-sm text-muted">
           Excel&apos;den &quot;CSV (noktalı virgülle ayrılmış)&quot; olarak kaydedin. En çok 1.000 satır. TCKN
           sütunu alınmaz; kişileri kimlik numarasıyla varlık formundan ekleyin.
         </p>
@@ -138,7 +138,7 @@ export function BatchUpload() {
       )}
 
       {error && (
-        <p role="alert" className="rounded-md border border-danger bg-surface p-3 text-sm text-danger">
+        <p role="alert" className="rounded-card bg-danger-soft p-4 text-sm text-danger">
           {error}
         </p>
       )}
@@ -146,7 +146,7 @@ export function BatchUpload() {
       {preview && (
         <div className="space-y-4">
           {preview.national_id_columns.length > 0 && (
-            <p className="rounded-md border border-warning bg-warning/10 p-3 text-sm text-fg">
+            <p className="rounded-card bg-warning-soft p-4 text-sm text-fg">
               Dosyada TCKN sütunu var ({preview.national_id_columns.join(", ")}). Bu sütun eşlenmez ve
               saklanmaz.
             </p>
@@ -155,7 +155,7 @@ export function BatchUpload() {
             <legend className="mb-2 text-sm font-semibold text-fg">Sütun eşlemesi</legend>
             {FIELDS.map((f) => (
               <label key={f} className="space-y-1 text-sm">
-                <span className="block text-xs text-muted">
+                <span className="block text-sm font-normal text-muted">
                   {FIELD_LABELS[f]}
                   {f === "name" && " (zorunlu)"}
                 </span>
@@ -185,32 +185,32 @@ export function BatchUpload() {
               ["Dosyada tekrar", preview.duplicate_rows, "text-fg"],
             ].map(([label, value, tone]) => (
               <div key={String(label)} className="panel px-4 py-3">
-                <dt className="text-xs text-muted">{label}</dt>
+                <dt className="text-sm text-muted">{label}</dt>
                 <dd className={`mt-1 font-mono text-xl tabular-nums ${tone}`}>{value}</dd>
               </div>
             ))}
           </dl>
 
           <div className="relative overflow-x-auto rounded-card border border-border">
-            <table className="w-full min-w-[36rem] text-left text-sm">
+            <table className="data-table min-w-[36rem]">
               <caption className="sr-only">İlk 20 satırın önizlemesi</caption>
-              <thead className="bg-bg text-xs text-muted">
+              <thead>
                 <tr>
-                  <th className="px-3 py-2 font-medium">Satır</th>
-                  <th className="px-3 py-2 font-medium">Ad / unvan</th>
-                  <th className="px-3 py-2 font-medium">Tür</th>
-                  <th className="px-3 py-2 font-medium">Vergi no</th>
-                  <th className="px-3 py-2 font-medium">Durum</th>
+                  <th scope="col">Satır</th>
+                  <th scope="col">Ad / unvan</th>
+                  <th scope="col">Tür</th>
+                  <th scope="col">Vergi no</th>
+                  <th scope="col">Durum</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {preview.sample.map((r) => (
                   <tr key={r.row_no}>
-                    <td className="px-3 py-2 font-mono text-xs text-muted tabular-nums">{r.row_no}</td>
-                    <td className="px-3 py-2 text-fg">{r.data.name || "—"}</td>
-                    <td className="px-3 py-2 text-muted">{r.data.schema_type === "Person" ? "Kişi" : "Şirket"}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{r.data.tax_number ?? "—"}</td>
-                    <td className="px-3 py-2 text-xs">
+                    <td className="text-muted">{r.row_no}</td>
+                    <td>{r.data.name || "—"}</td>
+                    <td className="text-muted">{r.data.schema_type === "Person" ? "Kişi" : "Şirket"}</td>
+                    <td>{r.data.tax_number ?? "—"}</td>
+                    <td>
                       {r.errors.length > 0 ? (
                         <span className="text-danger">{r.errors.join(" ")}</span>
                       ) : r.duplicate_of ? (

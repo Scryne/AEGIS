@@ -6,7 +6,14 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-import { API_URL, clearSessionCookies, setAccessCookie, setRefreshCookie } from "@/lib/server/session";
+import {
+  API_URL,
+  REFRESH_COOKIE,
+  clearSessionCookies,
+  revokeSession,
+  setAccessCookie,
+  setRefreshCookie,
+} from "@/lib/server/session";
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const credentials: unknown = await request.json().catch(() => null);
@@ -59,8 +66,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   return response;
 }
 
-export async function DELETE(): Promise<NextResponse> {
-  const response = NextResponse.json({ ok: true });
+/**
+ * Çıkış: oturum sunucuda da kapatılır, yani kopyalanmış bir jeton da artık çalışmaz. Cookie'ler her
+ * durumda silinir; sunucuya ulaşılamadıysa `revoked: false` döner ve giriş sayfası bunu söyler.
+ */
+export async function DELETE(request: NextRequest): Promise<NextResponse> {
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  const revoked = refreshToken === undefined || (await revokeSession(refreshToken));
+  const response = NextResponse.json({ ok: true, revoked });
   clearSessionCookies(response);
   return response;
 }

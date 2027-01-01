@@ -24,7 +24,7 @@ async function call(url: string, method: string, body?: unknown) {
 function SecretOnce({ label, value, onDone }: { label: string; value: string; onDone: () => void }) {
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   return (
-    <div role="status" className="space-y-2 rounded-md border border-warning bg-warning/10 p-3">
+    <div role="status" className="space-y-2 rounded-card bg-warning-soft p-4">
       <p className="text-sm font-medium text-fg">{label} — yalnız şimdi gösteriliyor</p>
       <code className="block font-mono text-xs break-all text-fg">{value}</code>
       <div className="flex gap-2">
@@ -38,16 +38,16 @@ function SecretOnce({ label, value, onDone }: { label: string; value: string; on
               setCopied("failed");
             }
           }}
-          className="rounded-md border border-border bg-surface px-3 py-1 text-xs font-medium text-fg"
+          className="btn-quiet btn-small"
         >
           {copied === "yes" ? "Kopyalandı" : "Kopyala"}
         </button>
-        <button type="button" onClick={onDone} className="px-3 py-1 text-xs text-muted hover:text-fg">
+        <button type="button" onClick={onDone} className="btn-quiet btn-small">
           Kaydettim, kapat
         </button>
       </div>
       {copied === "failed" && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-sm text-danger">
           Panoya kopyalanamadı; metni seçip elle kopyalayın.
         </p>
       )}
@@ -101,7 +101,7 @@ export function ApiKeyCreate() {
       }}
       className="grid gap-2 sm:grid-cols-2 sm:items-end xl:grid-cols-[1fr_13rem_8rem_auto]"
     >
-      <label htmlFor={nameId} className="space-y-1 text-xs text-muted">
+      <label htmlFor={nameId} className="space-y-1.5 text-sm font-semibold">
         <span className="block">Ad (nerede kullanılacak)</span>
         <input
           id={nameId}
@@ -114,7 +114,7 @@ export function ApiKeyCreate() {
           className="field"
         />
       </label>
-      <label htmlFor={roleId} className="space-y-1 text-xs text-muted">
+      <label htmlFor={roleId} className="space-y-1.5 text-sm font-semibold">
         <span className="block">Yetki</span>
         <select
           id={roleId}
@@ -126,7 +126,7 @@ export function ApiKeyCreate() {
           <option value="auditor">Denetçi (yalnız okur)</option>
         </select>
       </label>
-      <label htmlFor={daysId} className="space-y-1 text-xs text-muted">
+      <label htmlFor={daysId} className="space-y-1.5 text-sm font-semibold">
         <span className="block">Süre (gün)</span>
         <input
           id={daysId}
@@ -162,7 +162,7 @@ export function ApiKeyRevoke({ keyId, name }: { keyId: string; name: string }) {
   const [error, setError] = useState<string | null>(null);
   if (!confirm) {
     return (
-      <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-6 items-center text-xs text-danger underline">
+      <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-8 items-center text-sm font-semibold text-danger underline underline-offset-3">
         İptal et
       </button>
     );
@@ -184,7 +184,7 @@ export function ApiKeyRevoke({ keyId, name }: { keyId: string; name: string }) {
           }
           router.refresh();
         }}
-        className="rounded border border-danger px-2 py-0.5 font-medium text-danger"
+        className="btn-dark btn-small"
       >
         Anahtarı iptal et
       </button>
@@ -239,7 +239,7 @@ export function WebhookCreate({ events }: { events: string[] }) {
       }}
       className="space-y-3"
     >
-      <label htmlFor={urlId} className="block space-y-1 text-xs text-muted">
+      <label htmlFor={urlId} className="block space-y-1.5 text-sm font-semibold">
         <span className="block">Alıcı adres (https)</span>
         <input
           id={urlId}
@@ -249,11 +249,11 @@ export function WebhookCreate({ events }: { events: string[] }) {
           required
           maxLength={500}
           placeholder="https://erp.kurumunuz.com.tr/aegis/webhook"
-          className="field font-mono"
+          className="field"
         />
       </label>
       <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
-        <legend className="mb-1 text-xs text-muted">Olaylar</legend>
+        <legend className="mb-1 text-sm text-muted">Olaylar</legend>
         {events.map((ev) => (
           <label key={ev} className="flex items-center gap-1.5 text-sm text-fg">
             <input
@@ -311,7 +311,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
         type="button"
         disabled={busy || !active}
         onClick={() => run("/test", "POST", undefined, () => setNote({ tone: "ok", text: "Test olayı sıraya alındı; sonucu aşağıdaki teslim listesinde görünür." }))}
-        className="rounded border border-border px-2 py-1 font-medium text-fg disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
         Test gönder
       </button>
@@ -319,7 +319,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
         type="button"
         disabled={busy}
         onClick={() => run("", "PATCH", { active: !active })}
-        className="rounded border border-border px-2 py-1 font-medium text-fg disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
         {active ? "Durdur" : "Etkinleştir"}
       </button>
@@ -328,7 +328,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
         disabled={busy}
         aria-expanded={rotating}
         onClick={() => setRotating(true)}
-        className="rounded border border-border px-2 py-1 font-medium text-fg disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
         Sırrı yenile
       </button>
@@ -344,7 +344,7 @@ export function WebhookActions({ id, active }: { id: string; active: boolean }) 
                 setSecret(String((d as { secret: string }).secret));
               })
             }
-            className="rounded border border-danger px-2 py-0.5 font-medium text-danger disabled:opacity-50"
+            className="btn-dark btn-small"
           >
             Yeni sır üret
           </button>
@@ -382,12 +382,12 @@ export function Redeliver({ deliveryId }: { deliveryId: string }) {
           if (r.ok) router.refresh();
           else setError(r.message);
         }}
-        className="text-xs text-primary underline disabled:opacity-50"
+        className="text-xs link disabled:opacity-50"
       >
         Yeniden gönder
       </button>
       {error !== null && (
-        <span role="alert" className="block text-xs text-danger">
+        <span role="alert" className="block text-sm text-danger">
           {error}
         </span>
       )}

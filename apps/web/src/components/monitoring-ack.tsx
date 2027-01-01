@@ -61,7 +61,7 @@ export function MonitoringAck({ alertId }: { alertId: string }) {
         {busy ? "Kaydediliyor…" : "Görüldü olarak işaretle"}
       </button>
       {error && (
-        <p role="alert" className="text-xs text-danger sm:basis-full">
+        <p role="alert" className="text-sm text-danger sm:basis-full">
           {error}
         </p>
       )}

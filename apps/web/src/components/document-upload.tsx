@@ -76,10 +76,10 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">Belge türü</span>
+          <span className="mb-1.5 block text-sm font-semibold">Belge türü</span>
           <select
             value={docType}
             onChange={(e) => setDocType(e.target.value)}
@@ -93,7 +93,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
           </select>
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">Dosya</span>
+          <span className="mb-1.5 block text-sm font-semibold">Dosya</span>
           <input
             ref={fileRef}
             required
@@ -108,7 +108,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
       {isGazette && (
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted">Gazete sayısı</span>
+            <span className="mb-1.5 block text-sm font-semibold">Gazete sayısı</span>
             <input
               value={issueNumber}
               onChange={(e) => setIssueNumber(e.target.value)}
@@ -116,7 +116,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted">Yayım tarihi</span>
+            <span className="mb-1.5 block text-sm font-semibold">Yayım tarihi</span>
             <input
               type="date"
               value={issueDate}
@@ -125,7 +125,7 @@ export function DocumentUpload({ entityId }: { entityId: string }) {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted">Bağlantı</span>
+            <span className="mb-1.5 block text-sm font-semibold">Bağlantı</span>
             <input
               type="url"
               value={gazetteUrl}

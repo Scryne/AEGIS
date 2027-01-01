@@ -47,7 +47,7 @@ function UboGraph({ data, target }: { data: UboComputation; target: string }) {
   return (
     <div tabIndex={0} role="region" aria-label="Sahiplik grafiği" className="relative overflow-x-auto rounded-card bg-subtle p-3">
       <svg
-        role="img"
+        role="group"
         aria-label="Sahiplik grafı"
         width={width + pad * 2}
         height={height + pad * 2}

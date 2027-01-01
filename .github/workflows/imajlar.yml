@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "infra/docker/**"
+      - "infra/tests/pdf_duman.py"
       - "uv.lock"
       - "packages/core/src/aegis_core/documents/docling_adapter.py"
       - ".github/workflows/imajlar.yml"

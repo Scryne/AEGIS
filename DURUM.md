@@ -16,6 +16,9 @@
   denendi. Düzeltilen: kütük kaydı okunamayınca karşılaştırma "Kayıtta yok" diyordu; paneldeki önizleme ilgili kişinin
   kaydını hiç okumuyordu; varlık sayfası bekleyen eşleşmeyi yalnız ilk 100 iş içinde arıyordu; menü sayaçları arızada
   sessizce kayboluyordu; `/sib` yetkisize varlığını söylüyordu; API ve işçi konteynerleri root çalışıyordu.
+- **Üretim imajı:** işçi imajında OpenCV'nin sistem kütüphaneleri yoktu, sunucuda PDF çıkarımı hiç çalışmazdı. Düzeltildi;
+  `İmajlar` işi artık API ve işçi imajını derler, root olmadığını ve yazılı ile taranmış PDF'in metne çevrildiğini dener.
+  Modeller ilk belgede indirilir (internet ister) ve konteyner yenilenince yeniden iner.
 - **Ölçüm:** 455 hızlı + 184 entegrasyon + 27 web testi; ruff, mypy, eslint, tsc, `next build`, `pnpm audit --prod` temiz.
   Dört rol, 17 sayfa, 390 ve 1440 px: axe-core bulgusu 0, yatay taşma yok. 12 uçtan uca akış ve en uzun ad denemesi geçti.
 - **Doğrulanmadı:** 2026-12-31 listesi aynen geçerli; `security` işi pillow yüzünden kırmızı.

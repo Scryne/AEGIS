@@ -1,10 +1,11 @@
-"""İşçi imajı denemesi: biri yazılı, biri taranmış (yalnız resim) iki PDF Docling ile metne çevrilir."""
+"""İşçi imajı denemesi: biri yazılı, biri taranmış iki PDF Docling ile metne çevrilir."""
 
 from io import BytesIO
 
-from aegis_core.documents.docling_adapter import _convert_with_docling
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.pdfgen.canvas import Canvas
+
+from aegis_core.documents.docling_adapter import _convert_with_docling
 
 NUMBER = "0000012788"
 

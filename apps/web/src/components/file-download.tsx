@@ -4,6 +4,7 @@
 // bu yüzden imzalı depo bağlantısı kullanılmaz. Sunucu dosyayı kaydın SHA-256 özetiyle
 // karşılaştırır; tutmazsa dosya verilmez ve nedeni burada görünür.
 
+import { Download } from "lucide-react";
 import { useState } from "react";
 
 function nameFrom(disposition: string | null): string | null {
@@ -55,8 +56,9 @@ export function FileDownload({ href, fallbackName, label }: { href: string; fall
         disabled={busy}
         onClick={download}
         aria-label={label}
-        className="inline-flex min-h-6 items-center text-xs text-fg underline disabled:opacity-50"
+        className="btn-quiet btn-small"
       >
+        <Download aria-hidden="true" className="size-3.5" />
         {busy ? "Hazırlanıyor…" : "İndir"}
       </button>
       {error !== null && (

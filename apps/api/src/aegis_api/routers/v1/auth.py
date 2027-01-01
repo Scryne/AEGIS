@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from aegis_api.dependencies import PrincipalDep, RedisDep, SessionDep, SettingsDep
 from aegis_api.errors import (
     ConflictError,
+    ForbiddenError,
     RateLimitedError,
     UnauthorizedError,
     ValidationFailedError,
@@ -40,7 +41,11 @@ from aegis_core.services.rate_limit import (
     check_rate_limit,
     reset_rate_limit,
 )
-from aegis_core.services.session_revocation import is_token_revoked, revoke_user_sessions
+from aegis_core.services.session_revocation import (
+    is_token_revoked,
+    revoke_session,
+    revoke_user_sessions,
+)
 
 logger = get_logger("aegis.api.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -165,12 +170,14 @@ def _issue_tokens(
     user: User, tenant_id: uuid.UUID, role: Role, settings: Settings
 ) -> TokenResponse:
     assert settings.auth_secret is not None  # noqa: S101  (çağırandan önce doğrulanır)
+    session_id = uuid.uuid4().hex
     access = create_access_token(
         user_id=user.id,
         tenant_id=tenant_id,
         role=role.value,
         secret=settings.auth_secret,
         expires_in_minutes=settings.access_token_expire_minutes,
+        session_id=session_id,
     )
     refresh = create_refresh_token(
         user_id=user.id,
@@ -178,6 +185,7 @@ def _issue_tokens(
         role=role.value,
         secret=settings.auth_secret,
         expires_in_days=settings.refresh_token_expire_days,
+        session_id=session_id,
     )
     return TokenResponse(access_token=access, refresh_token=refresh)
 
@@ -190,7 +198,9 @@ async def register(
     redis: RedisDep,
     settings: SettingsDep,
 ) -> UserResponse:
-    """Yeni bir organizasyon ve owner kullanıcı oluşturur."""
+    """Yeni bir organizasyon ve owner kullanıcı oluşturur (``SELF_REGISTRATION_ENABLED`` açıksa)."""
+    if not settings.self_registration_enabled:
+        raise ForbiddenError("Bu kurulumda dışarıdan kayıt kapalı; kurum hesabını yönetici açar.")
     await _enforce_auth_rate_limit(request, redis, settings, scope="register", email=body.email)
     try:
         async with session.begin():
@@ -258,7 +268,7 @@ async def refresh(
     except (jwt.PyJWTError, ValueError) as exc:
         raise UnauthorizedError("Geçersiz veya süresi dolmuş yenileme token'ı.") from exc
 
-    if await is_token_revoked(redis, user_id, payload.iat):
+    if await is_token_revoked(redis, user_id, payload.iat, payload.sid):
         raise UnauthorizedError("Oturum sonlandırıldı; yeniden giriş yapın.")
     user: User | None = await session.get(User, user_id)
     if user is None or not user.is_active:
@@ -272,8 +282,31 @@ async def refresh(
         role=membership.role.value,
         secret=settings.auth_secret,
         expires_in_minutes=settings.access_token_expire_minutes,
+        session_id=payload.sid,
     )
     return AccessTokenResponse(access_token=access)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(body: RefreshRequest, redis: RedisDep, settings: SettingsDep) -> None:
+    """Oturumu sunucuda kapatır: kopyalanmış erişim ve yenileme jetonları da geçersiz olur.
+
+    Kimliği yenileme jetonu kanıtlar; erişim jetonu o an dolmuş olabilir. Geçersiz jeton zaten
+    oturum açamaz, yanıt yine 204'tür. ``sid`` taşımayan eski jetonda oturum ayırt edilemez,
+    kullanıcının bütün oturumları kapanır.
+    """
+    if settings.auth_secret is None:
+        raise UnauthorizedError("Sunucu kimlik doğrulaması yapılandırılmamış (AUTH_SECRET).")
+    try:
+        payload = decode_token(body.refresh_token, settings.auth_secret, expected_type=TYPE_REFRESH)
+        user_id = uuid.UUID(payload.sub)
+    except (jwt.PyJWTError, ValueError):
+        return
+    ttl_seconds = settings.refresh_token_expire_days * 24 * 3600
+    if payload.sid is not None:
+        await revoke_session(redis, payload.sid, ttl_seconds=ttl_seconds)
+    else:
+        await revoke_user_sessions(redis, user_id, ttl_seconds=ttl_seconds)
 
 
 @router.get("/me", response_model=UserResponse)

@@ -4,6 +4,7 @@
 // veritabanı düzeyinde de değiştirilemez. Üstteki rozet, kiracının hash zincirinin
 // kurcalanmadığını doğrular — "iz var" ile "iz bozulmamış" ayrı iddialardır.
 
+import { Baslik } from "@/components/baslik";
 import Link from "next/link";
 
 import { LoadFailed, Pager, parseOffset } from "@/components/notices";
@@ -29,8 +30,7 @@ export default async function AuditPage({
   if (user.role === "analyst") {
     return (
       <div className="page">
-        <h1 className="page-title">Denetim İzi</h1>
-        <p className="mt-2 text-sm text-muted">Bu sayfa sahip, uyum görevlisi ve denetçiye açıktır.</p>
+        <Baslik baslik="Denetim izi" aciklama="Bu sayfa sahip, uyum görevlisi ve denetçiye açıktır." />
       </div>
     );
   }
@@ -47,8 +47,8 @@ export default async function AuditPage({
   if (page === null) {
     return (
       <div className="page">
-        <h1 className="page-title">Denetim İzi</h1>
-        <div className="mt-2">
+        <Baslik baslik="Denetim izi" />
+        <div className="panel p-5 md:p-6">
           <LoadFailed what="Denetim izi" />
         </div>
       </div>
@@ -65,28 +65,24 @@ export default async function AuditPage({
   };
 
   return (
-    <div className="page space-y-5">
-      <div>
-        <h1 className="page-title">Denetim İzi</h1>
-        <p className="text-sm text-muted">
-          Risk etkileyen her eylem tam olarak bir olay yazar. Kayıtlar değiştirilemez;
-          {user.role === "auditor" && " denetçi rolü salt-okunurdur ve"} bu sayfada hiçbir
-          rol düzenleme yapamaz.
-        </p>
-      </div>
+    <div className="page">
+      <Baslik
+        baslik="Denetim izi"
+        aciklama={`Risk etkileyen her eylem tam olarak bir olay yazar. Kayıtlar değiştirilemez;${
+          user.role === "auditor" ? " denetçi rolü salt okunurdur ve" : ""
+        } bu sayfada hiçbir rol düzenleme yapamaz.`}
+      />
 
       {/* Zincir bütünlüğü: trigger'ı aşan bir müdahale bile burada yakalanır. */}
       {chain === null ? (
-        <div role="alert" className="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+        <div role="alert" className="panel bg-warning-soft px-5 py-4 md:px-6 text-sm text-warning">
           <strong className="font-semibold">Zincir bütünlüğü denetlenemedi.</strong> Kayıtların bozulmadığı şu an
           doğrulanmış değil; sayfayı yenileyin.
         </div>
       ) : (
         <div
           role={chain.ok ? "status" : "alert"}
-          className={`rounded-card border bg-surface p-4 text-sm ${
-            chain.ok ? "border-success/40 bg-success-soft text-success" : "border-danger/40 bg-danger-soft text-danger"
-          }`}
+          className={`panel px-5 py-4 text-sm md:px-6 ${chain.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}
         >
           {chain.ok ? (
             <>
@@ -103,11 +99,11 @@ export default async function AuditPage({
         </div>
       )}
 
-      <div className="panel p-5">
+      <div className="panel p-5 md:p-6">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="eyebrow">Olaylar</h2>
-            <p className="mt-1 text-xs text-muted">
+            <h2 className="section-title">Olaylar</h2>
+            <p className="mt-1 text-sm text-muted">
               <span className="font-mono tabular-nums">{page.total}</span> kayıt
               {shown > 0 && (
                 <>
@@ -119,7 +115,7 @@ export default async function AuditPage({
             </p>
           </div>
           <form method="get" className="flex flex-wrap items-end gap-2">
-            <label className="space-y-1 text-xs text-muted">
+            <label className="space-y-1.5 text-sm font-semibold">
               <span className="block">Eylem</span>
               <select name="action" defaultValue={params.action ?? ""} className="field w-auto max-w-full">
                 <option value="">Tüm eylemler</option>
@@ -148,10 +144,10 @@ export default async function AuditPage({
             {params.action ? "Bu eylem için kayıt yok." : "Henüz denetim olayı yok."}
           </p>
         ) : (
-          <ol className="divide-y divide-border text-xs" aria-label="Denetim olayları">
+          <ol className="rows text-sm" aria-label="Denetim olayları">
             <li
               aria-hidden="true"
-              className="hidden pb-2 font-medium text-muted lg:grid lg:grid-cols-[3.5rem_9.5rem_10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-3"
+              className="hidden pb-2 font-medium text-muted lg:grid lg:grid-cols-[3.5rem_10.5rem_10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-3"
             >
               <span>Sıra</span>
               <span>Zaman</span>
@@ -163,7 +159,7 @@ export default async function AuditPage({
             {page.items.map((event) => (
               <li
                 key={event.id}
-                className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-2.5 lg:grid-cols-[3.5rem_9.5rem_10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start"
+                className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-2.5 lg:grid-cols-[3.5rem_10.5rem_10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start"
               >
                 <span className="font-mono text-muted tabular-nums">#{event.seq}</span>
                 <span className="font-mono whitespace-nowrap text-muted tabular-nums">
@@ -175,16 +171,16 @@ export default async function AuditPage({
                     <span className="ml-1.5 text-muted lg:ml-0 lg:block">{actorRoleLabel(event.actor_role)}</span>
                   )}
                 </span>
-                <span className="col-span-2 text-sm font-medium text-fg lg:col-span-1 lg:text-xs lg:font-normal">
+                <span className="col-span-2 font-semibold lg:col-span-1">
                   {actionLabel(event.action)}
                 </span>
                 <span className="col-span-2 min-w-0 text-muted lg:col-span-1">
                   {objectTypeLabel(event.object_type)}
                   {event.object_id !== null && (
-                    <span className="ml-1.5 font-mono text-[11px] break-all lg:ml-0 lg:block">{event.object_id}</span>
+                    <span className="ml-1.5 text-xs break-all lg:ml-0 lg:block">{event.object_id}</span>
                   )}
                 </span>
-                <span className="col-span-2 min-w-0 font-mono text-[11px] break-all text-muted lg:col-span-1">
+                <span className="col-span-2 min-w-0 text-xs break-all text-muted lg:col-span-1">
                   {event.source_ref ? (
                     <>
                       <span className="font-sans text-xs lg:hidden">Dayanak: </span>

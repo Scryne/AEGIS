@@ -79,14 +79,14 @@ export function MonitoringPreferences({
   return (
     <form onSubmit={save} className="panel space-y-4 p-5">
       <div>
-        <h2 className="eyebrow">E-posta bildirimi</h2>
-        <p className="mt-1 text-xs text-muted">
+        <h2 className="section-title">E-posta bildirimi</h2>
+        <p className="mt-1 text-sm text-muted">
           E-postada kişisel veri bulunmaz: yalnız sayı, derece ve panele bağlantı.
         </p>
       </div>
 
       {!prefs.email_configured && (
-        <p role="status" className="rounded-md border border-warning/40 bg-warning-soft p-3 text-xs text-warning">
+        <p role="status" className="rounded-md bg-warning-soft p-3 text-sm text-warning">
           E-posta sunucusu tanımlı değil, bu yüzden şu an e-posta gitmiyor. Alarmlar bu ekranda
           görünmeye devam eder. Açmak için sistem yöneticinizin SMTP ayarlarını girmesi gerekir.
         </p>

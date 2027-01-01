@@ -184,9 +184,9 @@ export const SEVERITY_LABELS: Record<string, string> = {
 };
 
 export const SEVERITY_CLASSES: Record<string, string> = {
-  info: "border-border text-muted",
-  warning: "border-warning/40 bg-warning-soft text-warning",
-  critical: "border-danger/40 bg-danger-soft text-danger",
+  info: "chip-neutral",
+  warning: "chip-warning",
+  critical: "chip-danger",
 };
 
 export function attributeLabel(name: string): string {

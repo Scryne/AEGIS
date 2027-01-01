@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 
 import { LogoutButton } from "@/components/logout-button";
 import { AppShell, type NavItem } from "@/components/nav-links";
+import type { CaseSummary } from "@/lib/cases";
+import { initials } from "@/lib/metin";
+import type { ScreeningOverview } from "@/lib/screening";
+import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser, ROLE_LABELS } from "@/lib/server/user";
 import type { Role } from "@/lib/server/user";
 
@@ -35,20 +39,46 @@ const NAV: (NavItem & { roles: Role[] })[] = [
   { label: "Ayarlar", href: "/settings", group: "Hesap", roles: ALL_ROLES },
 ];
 
+/** İş bekleyen kayıt sayısı; okunamayan sayı verilmez, 0 diye gösterilmez. */
+interface Badge {
+  badge: number | undefined;
+  badgeLabel: string;
+}
+
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const user = await getCurrentUser();
-  const items = NAV.filter((item) => item.roles.includes(user.role)).map(
-    ({ label, href, group }) => ({ label, href, group }),
-  );
+  const [user, overview, cases] = await Promise.all([
+    getCurrentUser(),
+    serverJson<ScreeningOverview>("/screenings/overview"),
+    serverJson<{ summary: CaseSummary }>("/cases?status=open&limit=1"),
+  ]);
+  const badges: Record<string, Badge> = {
+    "/screenings": { badge: overview?.queue_total, badgeLabel: "tarama iş bekliyor" },
+    "/cases": { badge: cases?.summary.open, badgeLabel: "açık vaka" },
+  };
+  const items = NAV.filter((item) => item.roles.includes(user.role)).map(({ label, href, group }) => ({
+    label,
+    href,
+    group,
+    ...badges[href],
+  }));
+  const name = user.full_name ?? user.email;
 
   return (
     <AppShell
       items={items}
       account={
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="hidden min-w-0 text-right sm:block">
-            <div className="truncate text-sm font-medium text-fg">{user.email}</div>
-            <div className="text-xs text-muted">{ROLE_LABELS[user.role]}</div>
+        <div className="flex min-w-0 items-center gap-2.5 px-2">
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-[#ffd9c4] text-xs font-bold text-[#7a2600]"
+          >
+            {initials(name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold text-fg" title={user.email}>
+              {name}
+            </div>
+            <div className="truncate text-xs text-muted">{ROLE_LABELS[user.role]}</div>
           </div>
           <LogoutButton />
         </div>

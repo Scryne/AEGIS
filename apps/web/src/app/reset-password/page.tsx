@@ -4,7 +4,7 @@
 // (scripts/kiraci_ac.py) bağlantı buraya gelir. Jeton tarayıcıda saklanmaz; doğrudan
 // same-origin proxy üzerinden /auth/password-reset/confirm'e gönderilir.
 
-import { Wordmark } from "@/components/nav-links";
+import { KapiDuzeni } from "@/components/kapi-duzeni";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -69,12 +69,12 @@ function RequestLink() {
 
   return (
     <>
-      <p className="mb-6 text-sm text-muted">
+      <p className="mb-6 text-muted">
         Hesabınızın e-posta adresini yazın; parola belirleme bağlantısı gönderelim.
       </p>
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">
-          <label htmlFor="reset-email" className="text-sm font-medium text-fg">
+          <label htmlFor="reset-email" className="text-sm font-semibold">
             E-posta
           </label>
           <input
@@ -96,7 +96,7 @@ function RequestLink() {
           {pending ? "Gönderiliyor…" : "Bağlantı gönder"}
         </button>
         <Link href="/login" className="back-link">
-          ← Giriş sayfasına dön
+          Giriş sayfasına dön
         </Link>
       </form>
     </>
@@ -148,12 +148,7 @@ function ResetForm() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8">
-          <Wordmark />
-        </div>
-        <h1 className="page-title mb-1">{token === "" && !done ? "Parolamı unuttum" : "Parola belirle"}</h1>
+    <KapiDuzeni baslik={token === "" && !done ? "Parolamı unuttum" : "Parola belirle"}>
         {done ? (
           <div className="space-y-4">
             <p role="status" className="text-sm text-fg">
@@ -167,12 +162,12 @@ function ResetForm() {
           <RequestLink />
         ) : (
           <>
-            <p className="mb-6 text-sm text-muted">
+            <p className="mb-6 text-muted">
               Hesabınız için yeni bir parola seçin (en az {MIN_LENGTH} karakter).
             </p>
             <form onSubmit={onSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="password" className="text-sm font-medium text-fg">
+                <label htmlFor="password" className="text-sm font-semibold">
                   Yeni parola
                 </label>
                 <input
@@ -188,7 +183,7 @@ function ResetForm() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="repeat" className="text-sm font-medium text-fg">
+                <label htmlFor="repeat" className="text-sm font-semibold">
                   Yeni parola (tekrar)
                 </label>
                 <input
@@ -217,8 +212,7 @@ function ResetForm() {
             </form>
           </>
         )}
-      </div>
-    </main>
+    </KapiDuzeni>
   );
 }
 

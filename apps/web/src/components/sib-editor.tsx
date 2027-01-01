@@ -6,6 +6,7 @@
 // kurallarını yeniden koşar ve hataları alan alan döndürür. Word'e aktarma yalnız kaydedilmiş
 // ve hatasız taslakta açılır: ekrandaki ile belgedeki aynı olmalı.
 
+import { Baslik } from "@/components/baslik";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -99,8 +100,7 @@ function yaz<T>(kok: T, yol: Yol, deger: unknown): T {
   return kopya as T;
 }
 
-const giris =
-  "w-full min-w-0 rounded-md border bg-surface px-3 py-1.5 text-sm text-fg aria-[invalid=true]:border-danger";
+const giris = "field aria-[invalid=true]:border-danger";
 
 
 interface FormBaglamiDegeri {
@@ -162,7 +162,7 @@ function Alan({
         </label>
       ) : (
         <>
-          <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted">
+          <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
             {etiket}
           </label>
           {tur === "secim" ? (
@@ -193,9 +193,9 @@ function Alan({
           )}
         </>
       )}
-      {ipucu && !hata && <p className="mt-1 text-xs text-muted">{ipucu}</p>}
+      {ipucu && !hata && <p className="mt-1 text-sm text-muted">{ipucu}</p>}
       {hata && (
-        <p id={`${id}-hata`} className="mt-1 text-xs text-danger">
+        <p id={`${id}-hata`} className="mt-1 text-sm text-danger">
           {hata}
         </p>
       )}
@@ -337,40 +337,36 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
 
   return (
     <FormBaglami.Provider value={{ form, set, hataHaritasi, kilitli }}>
-    <div className="space-y-6 pb-24">
-      <div>
-        <Link href="/sib" className="back-link">
-          ← ŞİB taslakları
-        </Link>
-        <div className="mt-1 flex flex-wrap items-center gap-3">
-          <h1 className="font-mono page-title">{detay.reference_no}</h1>
-          <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${SIB_STATUS_TONE[durum]}`}>
-            {SIB_STATUS_LABELS[durum]}
-          </span>
-        </div>
-        <p className="mt-1 text-sm text-muted">
-          <Link href={`/entities/${detay.entity_id}`} className="underline">
-            {detay.entity_name}
-          </Link>{" "}
-          · Alan yapısı {detay.guide_version} ({kodlar.rehber.tarih})
-        </p>
-      </div>
+    <div className="space-y-3 pb-24">
+      <Baslik
+        geri={{ href: "/sib", etiket: "ŞİB taslakları" }}
+        baslik={detay.reference_no}
+        aciklama={
+          <>
+            <Link href={`/entities/${detay.entity_id}`} className="font-semibold text-white underline underline-offset-3">
+              {detay.entity_name}
+            </Link>{" "}
+            · Alan yapısı {detay.guide_version} ({kodlar.rehber.tarih})
+          </>
+        }
+        sag={<span className={`chip ${SIB_STATUS_TONE[durum]}`}>{SIB_STATUS_LABELS[durum]}</span>}
+      />
 
-      <div className="space-y-2 rounded-card border border-danger/40 bg-danger-soft p-4 text-sm">
+      <div className="panel space-y-2 bg-danger-soft px-5 py-4 text-sm md:px-6">
         <p className="font-semibold text-danger">Gizli · Taslak</p>
         <p className="text-danger">{GIZLILIK_NOTU}</p>
         <p className="text-fg">{SORUMLULUK_NOTU}</p>
       </div>
 
       {kilitli && (
-        <div className="panel p-4 text-sm text-muted">
+        <div className="panel px-5 py-4 text-sm text-muted md:px-6">
           Bu taslak iptal edildi{detay.cancel_reason ? `: ${detay.cancel_reason}` : "."} Kayıt saklama süresi
           boyunca silinmez.
         </div>
       )}
 
-      <section aria-labelledby="denetim" className="panel p-5">
-        <h2 id="denetim" className="text-sm font-semibold text-fg">
+      <section aria-labelledby="denetim" className="panel p-5 md:p-6">
+        <h2 id="denetim" className="section-title">
           Rehber denetimi
         </h2>
         {hatalar.length === 0 ? (
@@ -390,12 +386,15 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
           </ul>
         )}
         {degisti && (
-          <p className="mt-3 text-xs text-muted">Kaydedilmemiş değişiklik var; denetim kayıtta yenilenir.</p>
+          <p className="mt-3 text-sm text-muted">Kaydedilmemiş değişiklik var; denetim kayıtta yenilenir.</p>
         )}
       </section>
 
-      <fieldset className="space-y-4 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(A) Formu düzenleyen yükümlü</legend>
+      <fieldset className="space-y-4 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(A) Formu düzenleyen yükümlü</legend>
+        <p aria-hidden="true" className="section-title">
+          (A) Formu düzenleyen yükümlü
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Alan yol={["yukumlu", "ad_unvan"]} etiket="Ad soyad veya unvan" />
           <Alan yol={["yukumlu", "kimlik_no"]} etiket="TCKN / VKN / YKN" />
@@ -404,8 +403,11 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         </div>
       </fieldset>
 
-      <fieldset className="space-y-4 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(B) Bildirime ilişkin bilgiler</legend>
+      <fieldset className="space-y-4 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(B) Bildirime ilişkin bilgiler</legend>
+        <p aria-hidden="true" className="section-title">
+          (B) Bildirime ilişkin bilgiler
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Alan yol={["bildirim", "tur"]} etiket="Yeni veya ek" tur="secim" secenekler={{ yeni: "Yeni", ek: "Ek" }} />
           {form.bildirim.tur === "ek" && (
@@ -434,15 +436,18 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         </div>
       </fieldset>
 
-      <fieldset className="space-y-4 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(C) Gerçek kişiler</legend>
+      <fieldset className="space-y-4 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(C) Gerçek kişiler</legend>
+        <p aria-hidden="true" className="section-title">
+          (C) Gerçek kişiler
+        </p>
         {form.gercek_kisiler.map((_, i) => (
-          <div key={`g-${i}`} className="space-y-4 rounded-md border border-border p-4">
+          <div key={`g-${i}`} className="space-y-4 rounded-card bg-subtle p-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-fg">Gerçek kişi {i + 1}</h3>
               <button
                 type="button"
-                className="inline-flex min-h-6 items-center text-xs text-danger underline"
+                className="inline-flex min-h-8 items-center text-sm font-semibold text-danger underline underline-offset-3"
                 onClick={() => set(["gercek_kisiler"], form.gercek_kisiler.filter((__, j) => j !== i))}
               >
                 Kaldır
@@ -481,15 +486,18 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         </button>
       </fieldset>
 
-      <fieldset className="space-y-4 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(D) Tüzel / diğer kişiler</legend>
+      <fieldset className="space-y-4 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(D) Tüzel / diğer kişiler</legend>
+        <p aria-hidden="true" className="section-title">
+          (D) Tüzel / diğer kişiler
+        </p>
         {form.tuzel_kisiler.map((_, i) => (
-          <div key={`t-${i}`} className="space-y-4 rounded-md border border-border p-4">
+          <div key={`t-${i}`} className="space-y-4 rounded-card bg-subtle p-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-fg">Tüzel/diğer kişi {i + 1}</h3>
               <button
                 type="button"
-                className="inline-flex min-h-6 items-center text-xs text-danger underline"
+                className="inline-flex min-h-8 items-center text-sm font-semibold text-danger underline underline-offset-3"
                 onClick={() => set(["tuzel_kisiler"], form.tuzel_kisiler.filter((__, j) => j !== i))}
               >
                 Kaldır
@@ -525,22 +533,25 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         >
           Tüzel/diğer kişi ekle
         </button>
-        {hataHaritasi.get("kisiler") && <p className="text-xs text-danger">{hataHaritasi.get("kisiler")}</p>}
+        {hataHaritasi.get("kisiler") && <p className="text-sm text-danger">{hataHaritasi.get("kisiler")}</p>}
       </fieldset>
 
-      <fieldset className="space-y-4 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(E) Şüpheli işlemler</legend>
-        <p className="text-xs text-muted">
+      <fieldset className="space-y-4 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(E) Şüpheli işlemler</legend>
+        <p aria-hidden="true" className="section-title">
+          (E) Şüpheli işlemler
+        </p>
+        <p className="text-sm text-muted">
           Yalnız parasal tutar içeren ve şüphe duyulan işlemler. Tutar yoksa (hesap açılışı, vekâlet gibi)
           bu bölümü boş bırakın, hususu açıklamada anlatın.
         </p>
         {form.islemler.map((_, i) => (
-          <div key={`e-${i}`} className="space-y-4 rounded-md border border-border p-4">
+          <div key={`e-${i}`} className="space-y-4 rounded-card bg-subtle p-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-fg">Şüpheli işlem {i + 1}</h3>
               <button
                 type="button"
-                className="inline-flex min-h-6 items-center text-xs text-danger underline"
+                className="inline-flex min-h-8 items-center text-sm font-semibold text-danger underline underline-offset-3"
                 onClick={() => set(["islemler"], form.islemler.filter((__, j) => j !== i))}
               >
                 Kaldır
@@ -574,16 +585,19 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
         </button>
       </fieldset>
 
-      <fieldset className="space-y-3 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(F) Şüphe kategorisi</legend>
-        <p className="text-xs text-muted">
+      <fieldset className="space-y-3 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(F) Şüphe kategorisi</legend>
+        <p aria-hidden="true" className="section-title">
+          (F) Şüphe kategorisi
+        </p>
+        <p className="text-sm text-muted">
           En az {kodlar.sk_en_az}, en fazla {kodlar.sk_en_cok} kod. Seçim bir suç hükmü değildir.
           {zorunluSk && ` Bu kategoride ${zorunluSk.join(" ya da ")} kullanılmalı.`}
         </p>
         {sk.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="Seçili kodlar">
             {sk.map((kod) => (
-              <li key={kod} className="rounded-full border border-primary px-2 py-0.5 text-xs text-primary">
+              <li key={kod} className="chip">
                 {kod} {kodlar.sk_kodlari[kod]}
               </li>
             ))}
@@ -597,13 +611,13 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
           value={skAra}
           onChange={(e) => setSkAra(e.target.value)}
           placeholder="Kod ya da ad ile ara…"
-          className={`${giris} border-border`}
+          className={`${giris}`}
         />
-        <div className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border p-2">
+        <div className="max-h-72 space-y-1 overflow-y-auto rounded-card bg-subtle p-2">
           {skListesi.map(([kod, ad]) => {
             const secili = sk.includes(kod);
             return (
-              <label key={kod} className="flex items-start gap-2 rounded px-1 py-1 text-sm text-fg hover:bg-subtle">
+              <label key={kod} className="flex items-start gap-2 rounded px-1 py-1 text-sm text-fg hover:bg-border">
                 <input
                   type="checkbox"
                   className="mt-0.5"
@@ -614,18 +628,21 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
                   }
                 />
                 <span>
-                  <span className="font-mono text-xs text-muted">{kod}</span> {ad}
+                  <span className="font-mono text-sm text-muted">{kod}</span> {ad}
                 </span>
               </label>
             );
           })}
         </div>
-        {hataHaritasi.get("sk_kodlari") && <p className="text-xs text-danger">{hataHaritasi.get("sk_kodlari")}</p>}
+        {hataHaritasi.get("sk_kodlari") && <p className="text-sm text-danger">{hataHaritasi.get("sk_kodlari")}</p>}
       </fieldset>
 
-      <fieldset className="space-y-2 panel p-5" disabled={kilitli}>
-        <legend className="px-1 text-sm font-semibold text-fg">(G) Açıklama</legend>
-        <p className="text-xs text-muted">
+      <fieldset className="space-y-2 panel p-5 md:p-6" disabled={kilitli}>
+        <legend className="sr-only">(G) Açıklama</legend>
+        <p aria-hidden="true" className="section-title">
+          (G) Açıklama
+        </p>
+        <p className="text-sm text-muted">
           Şüphe duyulan eylem, yapılan tüm araştırma ve sonuçları, fonların kaynağı. Açıklamada adı geçen
           her kişi C/D bölümlerinde de yer almalı. Otomatik iskelet olduğu gibi gönderilemez.
         </p>
@@ -641,31 +658,31 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
           aria-describedby="aciklama-sayac"
           className={`${giris} font-[inherit] leading-relaxed`}
         />
-        <p id="aciklama-sayac" className={`text-xs ${uzunluk < kodlar.aciklama_en_az ? "text-danger" : "text-muted"}`}>
+        <p id="aciklama-sayac" className={`text-sm ${uzunluk < kodlar.aciklama_en_az ? "text-danger" : "text-muted"}`}>
           {uzunluk.toLocaleString("tr-TR")} / {kodlar.aciklama_en_cok.toLocaleString("tr-TR")} karakter · en az{" "}
           {kodlar.aciklama_en_az}
         </p>
-        {hataHaritasi.get("aciklama") && <p className="text-xs text-danger">{hataHaritasi.get("aciklama")}</p>}
+        {hataHaritasi.get("aciklama") && <p className="text-sm text-danger">{hataHaritasi.get("aciklama")}</p>}
       </fieldset>
 
       {!kilitli && (
-        <details className="panel p-5">
-          <summary className="cursor-pointer text-sm font-medium text-fg">Taslağı iptal et</summary>
+        <details className="panel p-5 md:p-6">
+          <summary className="section-title">Taslağı iptal et</summary>
           <div className="mt-3 space-y-2">
-            <label htmlFor="iptal-neden" className="block text-xs font-medium text-muted">
+            <label htmlFor="iptal-neden" className="block text-sm font-semibold">
               Gerekçe (en az 10 karakter; taslak silinmez)
             </label>
             <input
               id="iptal-neden"
               value={iptalNedeni}
               onChange={(e) => setIptalNedeni(e.target.value)}
-              className={`${giris} border-border`}
+              className={`${giris}`}
             />
             <button
               type="button"
               onClick={iptalEt}
               disabled={iptalNedeni.trim().length < 10 || mesgul !== null}
-              className="rounded-md border border-danger px-3 py-1.5 text-sm text-danger disabled:opacity-50"
+              className="btn-dark btn-small"
             >
               İptal et
             </button>
@@ -674,7 +691,7 @@ export function SibEditor({ detay, kodlar }: { detay: SibDetay; kodlar: SibKodla
       )}
 
       {!kilitli && (
-        <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sticky bottom-3 z-10 flex flex-col gap-2 rounded-panel border border-border bg-surface px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p role="status" className={`text-sm ${bildiri?.tur === "hata" ? "text-danger" : "text-muted"}`}>
             {bildiri?.metin ??
               (degisti ? "Kaydedilmemiş değişiklik var." : hatalar.length ? `${hatalar.length} eksik var.` : "Dışa aktarılmaya hazır.")}

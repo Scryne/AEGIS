@@ -86,23 +86,23 @@ export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionPro
   const decided = proposal.status !== "pending";
 
   return (
-    <li className="rounded-card border border-border bg-bg p-3">
+    <li className="rounded-card bg-subtle p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm text-fg">{describe(proposal)}</div>
-          <div className="mt-0.5 text-xs text-muted">
+          <div className="font-semibold break-words">{describe(proposal)}</div>
+          <div className="mt-0.5 text-sm text-muted">
             {proposal.kind === "attribute" ? "Öznitelik" : "Kişi bağı"} · güven{" "}
             {formatScore(proposal.confidence)}
             {proposal.page_number !== null && ` · sayfa ${proposal.page_number}`}
           </div>
         </div>
         <span
-          className={`shrink-0 rounded border px-2 py-0.5 text-xs ${
+          className={`shrink-0 chip ${
             proposal.status === "accepted"
-              ? "border-success/40 bg-success-soft text-success"
+              ? "chip-success"
               : proposal.status === "rejected"
-                ? "border-border text-muted"
-                : "border-warning/40 bg-warning-soft text-warning"
+                ? "chip-neutral"
+                : "chip-warning"
           }`}
         >
           {proposal.status === "accepted"
@@ -114,13 +114,13 @@ export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionPro
       </div>
 
       {proposal.evidence_text !== null && (
-        <pre className="mt-2 overflow-x-auto rounded bg-surface p-2 font-mono text-[11px] whitespace-pre-wrap text-muted">
+        <pre className="mt-2 overflow-x-auto rounded-md bg-surface p-3 font-sans text-sm break-words whitespace-pre-wrap">
           {proposal.evidence_text}
         </pre>
       )}
 
       {proposal.review_note !== null && (
-        <p className="mt-2 text-xs text-muted">
+        <p className="mt-2 text-sm text-muted">
           <span className="font-medium">Not:</span> {proposal.review_note}
         </p>
       )}
@@ -129,14 +129,14 @@ export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionPro
         <ul className="mt-2 space-y-1">
           {candidates.map((candidate) => (
             <li key={candidate.entity_id} className="flex items-center justify-between gap-2">
-              <span className="text-xs text-fg">
+              <span className="text-sm">
                 {candidate.name} <span className="text-muted">({candidate.reason})</span>
               </span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => decide("accepted", { linkEntityId: candidate.entity_id })}
-                className="rounded border border-border px-2 py-0.5 text-xs text-fg"
+                className="btn-quiet btn-small shrink-0"
               >
                 Buna bağla
               </button>
@@ -147,7 +147,7 @@ export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionPro
               type="button"
               disabled={busy}
               onClick={() => decide("accepted", { createNew: true })}
-              className="rounded border border-border px-2 py-0.5 text-xs text-fg"
+              className="btn-quiet btn-small shrink-0"
             >
               {candidates.length === 1 ? "Bu kişi değil, yeni kayıt aç" : "Hiçbiri değil, yeni kayıt aç"}
             </button>
@@ -170,7 +170,7 @@ export function ProposalReview({ proposal, canWrite }: { proposal: ExtractionPro
               type="button"
               disabled={busy}
               onClick={() => decide("accepted")}
-              className="btn-primary"
+              className="btn-dark"
             >
               Kabul et
             </button>

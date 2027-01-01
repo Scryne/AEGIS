@@ -19,9 +19,9 @@ export function LoadError({ error, retry }: LoadErrorProps) {
   }, [error]);
 
   return (
-    <div role="alert" className="panel space-y-3 p-6">
+    <div role="alert" className="panel space-y-3 p-5 md:p-8">
       <h1 className="page-title">Sayfa yüklenemedi</h1>
-      <p className="max-w-prose text-sm text-muted">
+      <p className="max-w-prose text-muted">
         Veri sunucudan alınamadı. Bu, kayıt olmadığı ya da sonucun temiz çıktığı anlamına gelmez. Biraz sonra
         yeniden deneyin; sürerse sistem yöneticinize haber verin.
       </p>

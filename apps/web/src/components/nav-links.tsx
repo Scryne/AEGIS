@@ -1,14 +1,14 @@
 "use client";
 
-// Kabuk gezinmesi. Genişte sabit mürekkep sütunu, dar ekranda açılır çekmece: 11 maddelik yatay
-// şerit telefonda ekranın dışına taşıyordu. Aktif sayfa `aria-current` ve pirinç çizgiyle işaretlenir.
+// Kabuk: solda sayfalar. Genişte sabit sütun, dar ekranda çekmece. Arama Varlıklar'da arar;
+// "/" tuşu aramaya götürür. Sayaçlar iş bekleyen sayfaları gösterir.
 
 import {
   Activity,
-  BadgeCheck,
+  Briefcase,
   Building2,
   CreditCard,
-  FileWarning,
+  FileLock2,
   Gauge,
   Layers,
   LayoutDashboard,
@@ -16,7 +16,9 @@ import {
   Plug,
   ScanSearch,
   ScrollText,
+  Search,
   Settings,
+  ShieldCheck,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -28,6 +30,9 @@ export interface NavItem {
   label: string;
   href: string;
   group: string;
+  /** İş bekleyen kayıt sayısı; okunamadıysa verilmez (0 diye gösterilmez). */
+  badge?: number;
+  badgeLabel?: string;
 }
 
 const ICONS: Record<string, LucideIcon> = {
@@ -36,8 +41,8 @@ const ICONS: Record<string, LucideIcon> = {
   "/batches": Layers,
   "/entities": Building2,
   "/monitoring": Activity,
-  "/cases": BadgeCheck,
-  "/sib": FileWarning,
+  "/cases": Briefcase,
+  "/sib": FileLock2,
   "/audit": ScrollText,
   "/quality": Gauge,
   "/integrations": Plug,
@@ -47,27 +52,43 @@ const ICONS: Record<string, LucideIcon> = {
 
 export function Wordmark({ inverse = false }: { inverse?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <svg viewBox="0 0 32 32" aria-hidden="true" className="size-6 shrink-0">
-        <path
-          d="M16 2.5 4.5 7v8.2c0 7.1 4.9 12.4 11.5 14.3 6.6-1.9 11.5-7.2 11.5-14.3V7z"
-          fill="var(--color-seal)"
-        />
-        <path
-          d="m11.2 16.4 3.4 3.4 6.4-7"
-          fill="none"
-          stroke="var(--color-ink)"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      <span
-        className={`font-mono text-sm font-semibold tracking-[0.2em] ${inverse ? "text-ink-fg" : "text-fg"}`}
-      >
-        AEGIS
-      </span>
+    <span className={`display inline-flex items-center gap-2.5 text-[1.3125rem] ${inverse ? "text-white" : "text-fg"}`}>
+      <ShieldCheck aria-hidden="true" className={`size-6 ${inverse ? "text-ember" : "text-accent"}`} />
+      AEGIS
     </span>
+  );
+}
+
+function Arama({ kisayol = false }: { kisayol?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!kisayol) return;
+    const onKey = (event: KeyboardEvent) => {
+      const hedef = event.target as HTMLElement;
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (hedef.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(hedef.tagName)) return;
+      if (ref.current === null || ref.current.offsetParent === null) return;
+      event.preventDefault();
+      ref.current.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [kisayol]);
+  return (
+    <form action="/entities" role="search" aria-label="Hızlı arama" className="relative">
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+      <input
+        ref={ref}
+        type="search"
+        name="q"
+        aria-label="Varlıklarda ara"
+        placeholder="Varlık ara"
+        className="field border-transparent bg-surface pr-9 pl-9"
+      />
+      <kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 lg:block">
+        /
+      </kbd>
+    </form>
   );
 }
 
@@ -75,13 +96,11 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
   const pathname = usePathname();
   const groups = [...new Set(items.map((item) => item.group))];
   return (
-    <nav aria-label="Ana gezinme" className="space-y-5">
+    <nav aria-label="Ana menü" className="space-y-4">
       {groups.map((group) => (
         <div key={group}>
-          <div className="mb-1.5 px-3 text-[11px] font-semibold tracking-[0.08em] text-ink-muted uppercase">
-            {group}
-          </div>
-          <ul className="space-y-0.5">
+          <div className="px-3 pb-1 text-xs text-muted">{group}</div>
+          <ul>
             {items
               .filter((item) => item.group === group)
               .map((item) => {
@@ -93,14 +112,18 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
                       href={item.href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
-                      className={`flex min-h-10 items-center gap-2.5 rounded-md border-l-2 px-2.5 text-sm transition-colors ${
-                        active
-                          ? "border-seal bg-ink-raised font-medium text-ink-fg"
-                          : "border-transparent text-ink-muted hover:bg-ink-raised/60 hover:text-ink-fg"
+                      className={`flex min-h-10 items-center gap-2.5 rounded-md px-3 text-sm font-[560] transition-colors lg:min-h-9 ${
+                        active ? "bg-fg text-white" : "text-[#453f38] hover:bg-border"
                       }`}
                     >
-                      {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />}
+                      {Icon && <Icon aria-hidden="true" className={`size-[1.125rem] shrink-0 ${active ? "text-ember" : ""}`} strokeWidth={1.9} />}
                       {item.label}
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className={`ml-auto text-xs font-bold ${active ? "text-ember" : "text-primary"}`}>
+                          {item.badge.toLocaleString("tr-TR")}
+                          <span className="sr-only"> {item.badgeLabel}</span>
+                        </span>
+                      )}
                     </Link>
                   </li>
                 );
@@ -112,16 +135,9 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
   );
 }
 
-export function AppShell({
-  items,
-  account,
-  children,
-}: {
-  items: NavItem[];
-  account: ReactNode;
-  children: ReactNode;
-}) {
+export function AppShell({ items, account, children }: { items: NavItem[]; account: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
 
@@ -131,6 +147,18 @@ export function AppShell({
     const trigger = openRef.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      // Odak çekmecede kalır; arkadaki sayfa o sırada görünmüyor.
+      const list = drawerRef.current.querySelectorAll<HTMLElement>("a[href], button:not([tabindex='-1']), input");
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -142,67 +170,68 @@ export function AppShell({
   }, [open]);
 
   return (
-    <div className="min-h-dvh md:pl-60">
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col bg-ink md:flex">
-        <div className="flex h-14 items-center border-b border-ink-line px-5">
-          <Link href="/dashboard" aria-label="AEGIS panel">
-            <Wordmark inverse />
-          </Link>
-        </div>
-        <div className="flex-1 overflow-y-auto px-2.5 py-5">
-          <Links items={items} />
-        </div>
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15.25rem_minmax(0,1fr)]">
+      <a
+        href="#icerik"
+        className="sr-only z-50 rounded-full bg-fg px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        İçeriğe geç
+      </a>
+      <aside aria-label="Yan menü" className="sticky top-0 hidden h-dvh flex-col gap-4 overflow-y-auto px-3 pt-5 pb-3 lg:flex">
+        <Link href="/dashboard" aria-label="AEGIS, panele git" className="self-start rounded-md px-3">
+          <Wordmark />
+        </Link>
+        <Arama kisayol />
+        <Links items={items} />
+        <div className="mt-auto pt-2">{account}</div>
       </aside>
 
       {open && (
-        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Gezinme">
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menü">
           <button
             type="button"
-            aria-label="Gezinmeyi kapat"
+            aria-label="Menüyü kapat"
             tabIndex={-1}
-            className="absolute inset-0 bg-ink/60"
+            className="absolute inset-0 bg-night/55"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-ink">
-            <div className="flex h-14 items-center justify-between border-b border-ink-line px-4">
-              <Wordmark inverse />
+          <div
+            ref={drawerRef}
+            className="absolute inset-y-0 left-0 flex w-[19rem] max-w-[88vw] flex-col gap-4 overflow-y-auto overscroll-contain bg-bg px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="flex items-center justify-between pl-3">
+              <Wordmark />
               <button
                 ref={closeRef}
                 type="button"
-                aria-label="Gezinmeyi kapat"
+                aria-label="Menüyü kapat"
                 onClick={() => setOpen(false)}
-                className="grid size-10 place-items-center rounded-md text-ink-fg hover:bg-ink-raised"
+                className="grid size-11 place-items-center rounded-full hover:bg-border"
               >
                 <X aria-hidden="true" className="size-5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto px-2.5 py-5">
-              <Links items={items} onNavigate={() => setOpen(false)} />
-            </div>
+            <Arama />
+            <Links items={items} onNavigate={() => setOpen(false)} />
+            <div className="mt-auto pt-2">{account}</div>
           </div>
         </div>
       )}
 
-      <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur md:px-8">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            ref={openRef}
-            type="button"
-            aria-label="Gezinmeyi aç"
-            aria-expanded={open}
-            onClick={() => setOpen(true)}
-            className="grid size-10 place-items-center rounded-md text-fg hover:bg-subtle md:hidden"
-          >
-            <Menu aria-hidden="true" className="size-5" />
-          </button>
-          <span className="md:hidden">
+      <div className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-bg/95 px-3.5 lg:hidden">
+          <Link href="/dashboard" aria-label="AEGIS, panele git">
             <Wordmark />
-          </span>
-        </div>
-        {account}
-      </header>
-
-      <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">{children}</main>
+          </Link>
+          <button ref={openRef} type="button" aria-expanded={open} onClick={() => setOpen(true)} className="btn-quiet btn-small border-transparent">
+            <Menu aria-hidden="true" className="size-4" />
+            Menü
+          </button>
+        </header>
+        <main id="icerik" tabIndex={-1} className="px-2 pb-4 outline-none lg:py-3 lg:pr-3.5 lg:pl-0">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

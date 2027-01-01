@@ -41,11 +41,7 @@ export interface RiskScore {
   history: ScoreHistoryItem[];
 }
 
-const BAND_TONE: Record<RiskScore["band"], { text: string; bar: string; border: string }> = {
-  low: { text: "text-success", bar: "bg-success", border: "border-success" },
-  medium: { text: "text-warning", bar: "bg-warning", border: "border-warning" },
-  high: { text: "text-danger", bar: "bg-danger", border: "border-danger" },
-};
+const BAND_TONE: Record<RiskScore["band"], string> = { low: "bg-success", medium: "bg-[#d98a1c]", high: "bg-danger" };
 
 const REASON_LABELS: Record<string, string> = {
   manual: "elle kayda geçirildi",
@@ -57,15 +53,15 @@ const REASON_LABELS: Record<string, string> = {
 function Evidence({ refValue }: { refValue: string }) {
   if (/^https?:\/\//.test(refValue)) {
     return (
-      <a href={refValue} target="_blank" rel="noreferrer" className="underline">
+      <a href={refValue} target="_blank" rel="noreferrer" className="link">
         kaynak
       </a>
     );
   }
   const [kind, id] = refValue.split(":", 2);
-  if (kind === "ubo") return <a href="#ubo-baslik" className="underline">UBO hesabı</a>;
-  if (kind === "entity" && id) return <a href={`/entities/${id}`} className="underline">varlık kaydı</a>;
-  if (kind === "screening" && id) return <a href={`/screenings/${id}`} className="underline">tarama</a>;
+  if (kind === "ubo") return <a href="#ubo-baslik" className="link">UBO hesabı</a>;
+  if (kind === "entity" && id) return <a href={`/entities/${id}`} className="link">varlık kaydı</a>;
+  if (kind === "screening" && id) return <a href={`/screenings/${id}`} className="link">tarama</a>;
   return <span className="font-mono">{refValue}</span>;
 }
 
@@ -73,7 +69,6 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const tone = BAND_TONE[score.band];
   // Çubuklar puanın kendi ölçeğinde (100): en büyük kaleme göre ölçeklenince tek kalemli +10/100 "Düşük" bir döküm
   // tam dolu çubukla çiziliyordu (2026-11-25). Kalemler 100'ü aşarsa toplam esas alınır, oranlar korunur.
   const max = Math.max(100, score.factors.reduce((sum, f) => sum + f.points, 0));
@@ -97,31 +92,24 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
   }
 
   return (
-    <section className="space-y-4 panel p-5" aria-labelledby="puan-baslik">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 id="puan-baslik" className="eyebrow">
-            Risk puanı
-          </h2>
-          <p className="mt-1 max-w-prose text-xs text-muted">
-            Yalnız yapılandırılmış bulgulardan hesaplanır (ağırlıklar {score.weights_version}); her
-            satır gerekçesini ve dayandığı kaydı gösterir.
-          </p>
-        </div>
-        <div className={`flex items-baseline gap-2 rounded-card border px-4 py-2 ${tone.border}`}>
-          <span className={`text-4xl font-semibold tabular-nums ${tone.text}`}>{score.score}</span>
-          <span className="text-xs text-muted">/ 100</span>
-          <span className={`ml-2 text-sm font-medium ${tone.text}`}>{score.band_label}</span>
-        </div>
+    <section className="space-y-4 panel p-5 md:p-6" aria-labelledby="puan-baslik">
+      <div>
+        <h2 id="puan-baslik" className="section-title">
+          {score.score > 0 ? `${score.score} puan nereden geldi?` : "Risk puanı 0"}
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          100 üzerinden, {score.band_label.toLocaleLowerCase("tr-TR")}. Yalnız dosyadaki bulgulardan hesaplanır (ağırlıklar{" "}
+          {score.weights_version}).
+        </p>
       </div>
 
       {!score.complete && (
-        <p className="text-xs text-warning">
+        <p className="text-sm text-warning">
           Dosyada karar bekleyen bulgular var; puan tamamlanmış değerlendirme sayılmaz.
         </p>
       )}
       {score.notes.map((note) => (
-        <p key={note} className="text-xs text-danger">
+        <p key={note} className="text-sm text-danger">
           {note}
         </p>
       ))}
@@ -129,20 +117,17 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
       {score.factors.length === 0 ? (
         <p className="text-sm text-muted">Puanı yükselten bir faktör yok.</p>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul className="rows">
           {score.factors.map((factor) => (
-            <li key={factor.code} className="grid gap-1 py-2 sm:grid-cols-[12rem_1fr_3rem] sm:items-center sm:gap-3">
-              <div className="text-sm text-fg">
-                {factor.label}
-                {factor.occurrences > 1 && <span className="text-xs text-muted"> ×{factor.occurrences}</span>}
-              </div>
-              <div className="min-w-0 space-y-1">
-                <div className="h-1.5 w-full rounded-full bg-border" aria-hidden="true">
-                  <div className={`h-1.5 rounded-full ${tone.bar}`} style={{ width: `${(factor.points / max) * 100}%` }} />
-                </div>
-                <p className="text-xs text-muted">{factor.reason}</p>
+            <li key={factor.code} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 py-3">
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {factor.label}
+                  {factor.occurrences > 1 && <span className="font-normal text-muted"> ×{factor.occurrences}</span>}
+                </p>
+                <p className="text-sm break-words text-muted">{factor.reason}</p>
                 {factor.evidence.length > 0 && (
-                  <p className="flex flex-wrap gap-x-2 text-xs text-muted">
+                  <p className="flex flex-wrap gap-x-2 text-sm text-muted">
                     Dayanak:
                     {factor.evidence.slice(0, 4).map((ref) => (
                       <Evidence key={ref} refValue={ref} />
@@ -150,14 +135,17 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
                   </p>
                 )}
               </div>
-              <div className="text-right font-mono text-sm tabular-nums text-fg">+{factor.points}</div>
+              <span className="display text-2xl leading-none">+{factor.points}</span>
+              <div className="col-span-2 mt-2 h-1.5 rounded-full bg-border" aria-hidden="true">
+                <div className={`h-1.5 rounded-full ${BAND_TONE[score.band]}`} style={{ width: `${(factor.points / max) * 100}%` }} />
+              </div>
             </li>
           ))}
         </ul>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-        <div className="text-xs text-muted">
+        <div className="text-sm text-muted">
           {score.recorded
             ? "Bu döküm kayda geçmiş durumda."
             : "Canlı döküm son kayıttan farklı (ya da hiç kaydedilmedi)."}
@@ -167,7 +155,7 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
             type="button"
             onClick={record}
             disabled={busy}
-            className="btn-quiet hover:border-primary disabled:opacity-60"
+            className="btn-quiet btn-small"
           >
             {busy ? "Kaydediliyor…" : "Puanı kayda geçir"}
           </button>
@@ -181,10 +169,10 @@ export function RiskScorePanel({ score, canWrite }: { score: RiskScore; canWrite
 
       {score.history.length > 0 && (
         <div>
-          <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Zaman çizelgesi</h3>
+          <h3 className="mb-2 font-semibold">Zaman çizelgesi</h3>
           <ol className="space-y-1">
             {score.history.map((item) => (
-              <li key={item.id} className="grid grid-cols-[2rem_3.5rem_1fr] items-baseline gap-x-2 text-xs">
+              <li key={item.id} className="grid grid-cols-[2rem_4rem_1fr] items-baseline gap-x-2 text-sm">
                 <span className="text-right font-mono tabular-nums text-fg">{item.score}</span>
                 <span className="text-fg">{item.band_label}</span>
                 <span className="text-muted">

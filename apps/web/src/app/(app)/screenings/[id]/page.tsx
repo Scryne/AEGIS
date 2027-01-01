@@ -1,14 +1,21 @@
-// Tarama detayı — adaylar, "neden eşleşti" kırılımı, kaynak referansı ve HITL kararı.
+// Tarama incelemesi: solda adaylar, ortada iki kaydın karşılaştırması, sağda puan ve karar.
+// Seçili aday adreste (`?aday=`) durur; bağlantı paylaşılınca aynı aday açılır.
 
+import { ArrowUpRight, Link2, Link2Off } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AdayGezinme } from "@/components/aday-gezinme";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { Baslik } from "@/components/baslik";
+import { AdHizasi, EsikBandi, PuanHalkasi } from "@/components/esleme-parcalari";
+import { BulguEkle, GerekceProvider } from "@/components/gerekce";
 import { MatchReview } from "@/components/match-review";
-import { serverFetch } from "@/lib/server/backend";
-import { getCurrentUser } from "@/lib/server/user";
-import { formatDateOnly, formatTimestamp } from "@/lib/tarih";
-import type { MatchCandidate, ScreeningDetail, SubjectSnapshot } from "@/lib/screening";
+import { RescreenButton } from "@/components/rescreen-button";
+import type { Entity } from "@/lib/entities";
+import type { ComparedField, FieldState } from "@/lib/eslesme";
+import { FIELD_STATE_LABELS, alignNames, compareFields, countStates, effectText, findingSentence } from "@/lib/eslesme";
+import type { MatchCandidate, ScreeningDetail, ScreeningList, SubjectSnapshot } from "@/lib/screening";
 import {
   BAND_LABELS,
   DECISION_LABELS,
@@ -23,37 +30,20 @@ import {
   schemaLabel,
   topicLabel,
 } from "@/lib/screening";
+import { serverFetch, serverJson } from "@/lib/server/backend";
+import { getCurrentUser } from "@/lib/server/user";
+import { formatDateOnly, formatDateTime, formatTimestamp } from "@/lib/tarih";
 
 export const metadata = { title: "Tarama sonucu" };
 
 export const dynamic = "force-dynamic";
 
 /** Koşunun neden sonuç vermediği; hepsi mi yoksa bazı özneler mi taranamadı ayrı söylenir. */
-function FailureText({ screening }: { screening: ScreeningDetail }) {
+function failureText(screening: ScreeningDetail): string {
   const reason = (screening.error ?? "Neden kaydedilmemiş").replace(/[.\s]*$/, ".");
-  if (isPartial(screening)) {
-    return (
-      <p className="mt-1 text-xs">
-        {reason} Taranamayan özneler için sonuç YOKTUR; aşağıda işaretlidir. Dosya yeniden taranmadan
-        tamamlanmış sayılmaz.
-      </p>
-    );
-  }
-  return (
-    <p className="mt-1 text-xs">
-      {reason} Bu kayıt bir tarama sonucu DEĞİLDİR; hiçbir liste kontrol edilemedi. Taramayı yeniden başlatın.
-    </p>
-  );
-}
-
-function SubjectOutcome({ subject }: { subject: SubjectSnapshot }) {
-  if (subject.outcome === "failed") {
-    return <p className="mt-0.5 text-xs text-danger">Taranamadı: {subject.outcome_reason ?? "neden kaydedilmemiş"}</p>;
-  }
-  if (subject.outcome === "truncated") {
-    return <p className="mt-0.5 text-xs text-warning">Liste kesildi: {subject.outcome_reason ?? "tamamı gösterilemedi"}</p>;
-  }
-  return null;
+  return isPartial(screening)
+    ? `${reason} Taranamayan özneler için sonuç YOKTUR; "Taranan özneler" bölümünde işaretlidir. Dosya yeniden taranmadan tamamlanmış sayılmaz.`
+    : `${reason} Bu kayıt bir tarama sonucu DEĞİLDİR; hiçbir liste kontrol edilemedi. Taramayı yeniden başlatın.`;
 }
 
 /** Koşudaki listelerin sürümü ve yayın tarihi. */
@@ -68,308 +58,436 @@ function datasetVersions(versions: ScreeningDetail["dataset_versions"]): string 
   );
 }
 
-/** Skor ekseni: adayın skoru, eleme ve işaretleme sınırlarıyla birlikte (gerekçenin görsel özeti). */
-function ScoreMeter({ score, thresholds }: { score: number; thresholds: Record<string, number> }) {
-  const dismiss = thresholds.auto_dismiss_below;
-  const flag = thresholds.auto_flag_at;
-  const tone = flag !== undefined && score >= flag ? "bg-danger" : dismiss !== undefined && score < dismiss ? "bg-border-strong" : "bg-warning";
+const DECISION_TONE: Record<MatchCandidate["decision"], string> = {
+  pending: "chip-warning",
+  confirmed: "chip-danger",
+  dismissed: "chip-neutral",
+};
+
+function CandidateList({
+  candidates,
+  selected,
+  hrefFor,
+}: {
+  candidates: MatchCandidate[];
+  selected: string;
+  hrefFor: (c: MatchCandidate) => string;
+}) {
   return (
-    <div className="relative mt-1.5 h-1.5 w-28 rounded-full bg-subtle" aria-hidden="true">
-      <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(Math.max(score, 0), 1) * 100}%` }} />
-      {[dismiss, flag].map((t, i) =>
-        t === undefined ? null : (
-          <span key={i} className="absolute -top-0.5 h-2.5 w-px bg-fg/60" style={{ left: `${t * 100}%` }} />
-        ),
-      )}
+    <ul className="flex gap-1.5 max-xl:overflow-x-auto xl:flex-col">
+      {candidates.map((c) => (
+        <li key={c.id} className="max-xl:w-60 max-xl:shrink-0">
+          <Link
+            href={hrefFor(c)}
+            scroll={false}
+            aria-current={c.id === selected ? "true" : undefined}
+            className="grid h-full grid-cols-[3rem_minmax(0,1fr)] items-center gap-2 rounded-card border-[1.5px] border-transparent p-2.5 transition-colors hover:bg-subtle aria-[current]:border-accent aria-[current]:bg-[#fff6f1]"
+          >
+            <span className="display text-[1.3125rem]">{formatScore(c.score)}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold" title={c.caption}>
+                {c.caption}
+              </span>
+              <span className={`block truncate text-xs ${c.decision === "pending" ? "text-warning" : c.decision === "confirmed" ? "text-danger" : "text-muted"}`}>
+                {c.decision === "pending" && c.flagged ? "Acil inceleme" : DECISION_LABELS[c.decision]}
+              </span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const LINE: Record<FieldState, string> = {
+  same: "border-solid border-success",
+  similar: "border-solid border-success",
+  different: "border-dashed border-danger",
+  unknown: "border-dotted border-[#a9a196]",
+};
+const STATE_TEXT: Record<FieldState, string> = {
+  same: "text-success",
+  similar: "text-success",
+  different: "text-danger",
+  unknown: "text-muted",
+};
+
+const COLUMNS = "grid grid-cols-2 gap-1.5 md:grid-cols-[minmax(0,1fr)_7.75rem_minmax(0,1fr)] md:gap-2";
+
+function Middle({ state, children }: { state: FieldState; children?: React.ReactNode }) {
+  return (
+    <div className="relative flex items-center justify-center max-md:order-first max-md:col-span-2 max-md:pt-1.5">
+      <span aria-hidden="true" className={`absolute top-1/2 -right-2 -left-2 border-t-2 max-md:hidden ${LINE[state]}`} />
+      <span className="relative flex items-center gap-1.5 rounded-full border border-border bg-surface py-1 pr-1 pl-2.5 text-xs font-semibold">
+        <span className={`${STATE_TEXT[state]} ${children ? "" : "pr-1.5"}`}>{FIELD_STATE_LABELS[state]}</span>
+        {children}
+      </span>
     </div>
   );
 }
 
-function CandidateCard({
+function FieldRow({ field, canDecide }: { field: ComparedField; canDecide: boolean }) {
+  return (
+    <li className={COLUMNS}>
+      <div className="rounded-card bg-surface px-4 py-2.5 md:px-5">
+        <span className="block text-sm text-muted">{field.label}</span>
+        <span className="block font-semibold break-words">{field.ours ?? "Kayıtta yok"}</span>
+      </div>
+      <Middle state={field.state}>{canDecide && <BulguEkle sentence={findingSentence(field)} label={field.label} />}</Middle>
+      <div className="rounded-card bg-night-raised px-4 py-2.5 md:px-5 text-white">
+        <span className="block text-sm text-night-muted">{effectText(field.effect)}</span>
+        <span className="block font-semibold break-words">{field.theirs ?? "Listede yok"}</span>
+      </div>
+    </li>
+  );
+}
+
+function Comparison({
   candidate,
-  screeningId,
+  subject,
+  fields,
+  words,
+  name,
   canDecide,
-  thresholds,
-  isPerson,
 }: {
   candidate: MatchCandidate;
-  screeningId: string;
+  subject: SubjectSnapshot | undefined;
+  fields: ComparedField[];
+  words: ReturnType<typeof alignNames>;
+  name: FieldState;
   canDecide: boolean;
-  thresholds: Record<string, number>;
-  isPerson: boolean;
 }) {
-  const features = Object.entries(candidate.features).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  const urgent = candidate.decision === "confirmed" || (candidate.decision === "pending" && candidate.flagged);
-  const decisionTone = urgent
-    ? "border-danger/40 bg-danger-soft text-danger"
-    : candidate.decision === "dismissed"
-      ? "border-border text-muted"
-      : "border-warning/40 bg-warning-soft text-warning";
-  const rail = urgent ? "border-l-danger" : candidate.decision === "pending" ? "border-l-warning" : "border-l-border-strong";
-
+  const features = Object.entries(candidate.features)
+    .filter(([, weight]) => weight !== 0)
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const isPerson = subject?.type === "person";
   return (
-    <li className={`rounded-card border border-l-[3px] border-border bg-surface p-4 ${rail}`}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-fg">{candidate.caption}</div>
-          <div className="mt-0.5 text-xs text-muted">
-            {roleLabel(candidate.subject_role, isPerson)}: {candidate.subject_name} ·{" "}
-            {schemaLabel(candidate.schema_type)}
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {candidate.topics.map((topic) => (
-              <span key={topic} className="rounded border border-danger/50 px-1.5 py-0.5 text-[11px] text-danger">
-                {topicLabel(topic)}
-              </span>
-            ))}
-            {candidate.datasets.map((dataset) => (
-              <span
-                key={dataset}
-                className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted"
-              >
-                {dataset}
-              </span>
-            ))}
-          </div>
+    <div className="min-w-0 space-y-1.5">
+      <div className={COLUMNS}>
+        <div className="rounded-[1.25rem] bg-surface p-4 md:p-5">
+          <p className="text-sm text-muted">{roleLabel(candidate.subject_role, isPerson)}</p>
+          <h2 className="section-title break-words">{candidate.subject_name}</h2>
         </div>
-        <div className="flex shrink-0 flex-col items-end text-right">
-          <div className="font-mono text-xl text-fg tabular-nums">{formatScore(candidate.score)}</div>
-          <ScoreMeter score={candidate.score} thresholds={thresholds} />
-          <div className="mt-1 text-[11px] text-muted">{BAND_LABELS[candidate.band]}</div>
-          <span className={`mt-1 inline-block rounded-md border px-2 py-0.5 text-xs ${decisionTone}`}>
-            {DECISION_LABELS[candidate.decision]}
-          </span>
+        <Middle state={name}>
+          {canDecide && (
+            <BulguEkle
+              label="Ad"
+              sentence={`Ad: kayıtta ${candidate.subject_name}, listede ${candidate.caption} (${FIELD_STATE_LABELS[name].toLocaleLowerCase("tr-TR")}).`}
+            />
+          )}
+        </Middle>
+        <div className="rounded-[1.25rem] bg-night-raised p-4 md:p-5 text-white">
+          <p className="text-sm break-words text-night-muted">{candidate.datasets.join(", ") || "Liste adı yok"}</p>
+          <h2 className="section-title break-words text-white">{candidate.caption}</h2>
+          <p className="mt-2 flex flex-wrap gap-1.5">
+            <span className="chip bg-white/15 text-white">{schemaLabel(candidate.schema_type)}</span>
+            {[...new Set(candidate.topics.map(topicLabel))].map((topic) => (
+              <span key={topic} className="chip chip-danger">
+                {topic}
+              </span>
+            ))}
+          </p>
         </div>
       </div>
+      <ul className="space-y-1.5">
+        {fields.map((field) => (
+          <FieldRow key={field.key} field={field} canDecide={canDecide} />
+        ))}
+      </ul>
 
-      {/* Şeffaflık: skorun neden bu olduğunu gösteren özellik kırılımı. */}
-      {features.length > 0 && (
-        <div className="mt-3 rounded-md bg-bg px-3 py-2">
-          <div className="mb-1 text-[11px] font-semibold tracking-[0.07em] text-muted uppercase">Neden eşleşti</div>
-          <ul className="space-y-1">
-            {features.map(([name, weight]) => (
-              <li key={name} className="flex items-center justify-between gap-3 text-xs" title={name}>
-                <span className={weight < 0 ? "text-warning" : "text-fg"}>{featureLabel(name)}</span>
-                <span className={`font-mono tabular-nums ${weight < 0 ? "text-warning" : "text-fg"}`}>
-                  {weight > 0 ? "+" : ""}
-                  {formatScore(weight)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <div className="grid gap-1.5 pt-1.5 md:grid-cols-2 md:gap-2">
+        <section className="rounded-[1.25rem] bg-surface p-5">
+          <h3 className="mb-3 font-semibold">Adlar sözcük sözcük</h3>
+          <AdHizasi words={words} ours={candidate.subject_name} theirs={candidate.caption} />
+        </section>
+        <section className="rounded-[1.25rem] bg-surface p-5">
+          <h3 className="mb-2 font-semibold">Neden eşleşti</h3>
+          {features.length === 0 ? (
+            <p className="text-sm text-muted">Motor ayrıntı vermedi.</p>
+          ) : (
+            <ul className="rows text-sm">
+              {features.map(([key, weight]) => (
+                <li key={key} className={`flex justify-between gap-3 py-1.5 ${weight < 0 ? "text-warning" : ""}`} title={key}>
+                  <span>{featureLabel(key)}</span>
+                  <span className="font-semibold">
+                    {weight > 0 ? "+" : ""}
+                    {formatScore(weight)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1.5 pt-1 text-sm text-muted">
         {candidate.source_url !== null ? (
-          <a
-            href={candidate.source_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-2 hover:underline"
-          >
-            Kaynak kaydını aç ↗
+          <a href={candidate.source_url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1">
+            Kaynak kaydını aç
+            <ArrowUpRight aria-hidden="true" className="size-4" />
           </a>
         ) : (
           <span>Kaynak bağlantısı yok</span>
         )}
-        <span className="font-mono break-all">{candidate.external_id}</span>
-      </div>
-
-      {candidate.review_note !== null && (
-        <p className="mt-2 text-xs text-muted">
-          <span className="font-medium text-fg">Gerekçe:</span> {candidate.review_note}
-          {candidate.decided_automatically && " (eşik bandı tarafından otomatik)"}
-        </p>
-      )}
-      {candidate.carried_from_id !== null && (
-        <p className="mt-1 text-xs text-muted">
-          Bu karar önceki taramada verildi ve aynı kişi ile aynı liste kaydı için buraya taşındı.
-        </p>
-      )}
-
-      {canDecide &&
-        (candidate.decision === "pending" ? (
-          <MatchReview screeningId={screeningId} candidate={candidate} />
-        ) : (
-          <details className="group mt-3 border-t border-border pt-2">
-            <summary className="inline-flex min-h-8 cursor-pointer list-none items-center text-xs font-medium text-primary">
-              Kararı değiştir
-              <span className="ml-1 transition-transform group-open:rotate-90" aria-hidden="true">
-                ›
-              </span>
-            </summary>
-            <MatchReview screeningId={screeningId} candidate={candidate} />
-          </details>
-        ))}
-    </li>
+        <span className="break-all">{candidate.external_id}</span>
+      </p>
+    </div>
   );
 }
 
 export default async function ScreeningDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ aday?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, { aday }] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
-  const res = await serverFetch(`/screenings/${id}`);
+  const [res, queue] = await Promise.all([
+    serverFetch(`/screenings/${id}`),
+    serverJson<ScreeningList>("/screenings?needs_action=true&limit=6"),
+  ]);
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error("Tarama yüklenemedi.");
   const screening = (await res.json()) as ScreeningDetail;
 
   // Karar yetkisi: analist dosyayı hazırlar, kararı uyumdan sorumlu rol verir.
   const canDecide = user.role === "owner" || user.role === "compliance_officer";
+  const canRun = user.role !== "auditor";
   const headline = riskHeadline(screening);
   const inProgress = screening.status === "queued" || screening.status === "running";
-  const personKeys = new Set(screening.subjects.filter((s) => s.type === "person").map((s) => s.key));
-  const pending = screening.candidates.filter((c) => c.decision === "pending");
-  const decided = screening.candidates.filter((c) => c.decision !== "pending");
-  const confirmed = screening.candidates.filter((c) => c.decision === "confirmed");
+  const byScore = (a: MatchCandidate, b: MatchCandidate) => b.score - a.score;
+  const pending = screening.candidates.filter((c) => c.decision === "pending").sort(byScore);
+  const decided = screening.candidates.filter((c) => c.decision !== "pending").sort(byScore);
+  const confirmed = decided.filter((c) => c.decision === "confirmed");
+  const ordered = [...pending, ...decided];
+  const selected = ordered.find((c) => c.id === aday) ?? ordered[0];
+  const hrefFor = (c: MatchCandidate) => `/screenings/${screening.id}?aday=${c.id}`;
+  const others = (queue?.items ?? []).filter((s) => s.id !== screening.id).slice(0, 5);
+
+  const subject = selected && screening.subjects.find((s) => s.key === selected.subject_key);
+  const entityId = subject?.entity_id ?? (subject?.role === "self" ? screening.entity_id : null);
+  const entity = entityId ? await serverJson<Entity>(`/entities/${entityId}`) : null;
+  const words = selected ? alignNames(selected.subject_name, selected.caption) : [];
+  const fields = selected ? compareFields(subject, entity, selected) : [];
+  const counts = countStates(fields, words);
+  const index = selected ? ordered.indexOf(selected) : 0;
+  const nextPending = selected ? pending.find((c) => c.id !== selected.id) : undefined;
+  const question = subject?.type === "person" ? "Bu iki kayıt aynı kişi mi?" : "Bu iki kayıt aynı şirket mi?";
 
   return (
-    <div className="page space-y-6">
+    <div className="page">
       <AutoRefresh active={inProgress} />
-      <div>
-        <Link href="/screenings" className="back-link">
-          ← Taramalar
-        </Link>
-        <h1 className="page-title mt-1">{screening.subject_name}</h1>
-        <p className="text-sm text-muted">
-          {formatTimestamp(screening.created_at)} · {isPartial(screening) ? "Yarım kaldı" : STATUS_LABELS[screening.status]}
-          {screening.duration_ms !== null && ` · ${(screening.duration_ms / 1000).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sn`}
-        </p>
-      </div>
-
-      <div className={`rounded-card border p-4 ${TONE_CLASSES[headline.tone]}`}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-base font-semibold">{headline.text}</div>
-            {confirmed.length > 0 && (
-              <p className="mt-1 text-sm text-fg">
-                Onaylanan:{" "}
-                {confirmed
-                  .map((c) => `${c.caption}${c.topics.length ? ` (${[...new Set(c.topics.map(topicLabel))].join(", ")})` : ""}`)
-                  .join("; ")}
-              </p>
+      <Baslik
+        geri={{ href: "/screenings", etiket: "Taramalar" }}
+        ust={
+          <>
+            {screening.subject_name} · {formatTimestamp(screening.created_at)} ·{" "}
+            {isPartial(screening) ? "Yarım kaldı" : STATUS_LABELS[screening.status]}
+            {screening.duration_ms !== null &&
+              ` · ${(screening.duration_ms / 1000).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sn`}
+          </>
+        }
+        baslik={selected?.decision === "pending" ? question : headline.text}
+        sag={
+          selected ? (
+            <dl className="mr-2 flex gap-5 md:text-right">
+              {[
+                [counts.matching, "tutuyor"],
+                [counts.different, "tutmuyor"],
+                [counts.unknown, "bilinmiyor"],
+              ].map(([value, label]) => (
+                <div key={label} className="flex flex-col">
+                  <dd className="display order-first text-[1.75rem] leading-tight">{value}</dd>
+                  <dt className="text-sm text-night-muted">{label}</dt>
+                </div>
+              ))}
+            </dl>
+          ) : undefined
+        }
+        eylem={
+          <>
+            {screening.entity_id !== null && (
+              <Link href={`/entities/${screening.entity_id}`} className="btn-glass">
+                Varlık dosyası
+              </Link>
             )}
-          </div>
-          {screening.entity_id !== null && (
-            <Link href={`/entities/${screening.entity_id}`} className="btn-quiet shrink-0">
-              Varlık dosyası
-            </Link>
-          )}
-        </div>
-        {screening.status === "failed" && <FailureText screening={screening} />}
-        {inProgress && (
-          <p role="status" className="mt-1 text-xs">
-            Arka planda çalışıyor; sayfa kendiliğinden yenilenir. Bitene kadar bu dosya için sonuç yoktur.
-          </p>
-        )}
-      </div>
+            {canRun && screening.status === "completed" && (
+              <RescreenButton
+                screeningId={screening.id}
+                entityId={screening.entity_id}
+                subjects={screening.subjects}
+                className="btn-glass"
+              />
+            )}
+          </>
+        }
+      />
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          ["Aday", screening.summary.total],
-          ["Bekleyen", screening.summary.pending],
-          ["Onaylı", screening.summary.confirmed],
-          ["Elenen", screening.summary.dismissed],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="panel p-3">
-            <div className="text-xs text-muted">{label}</div>
-            <div className="font-mono text-xl font-semibold text-fg tabular-nums">{value}</div>
+      {screening.status === "failed" && (
+        <section role="alert" className="panel flex flex-col gap-4 bg-danger-soft p-5 text-danger md:flex-row md:items-center md:justify-between md:p-6">
+          <div className="min-w-0">
+            <p className="section-title text-danger">{headline.text}</p>
+            <p className="mt-1 max-w-[80ch] text-sm break-words">{failureText(screening)}</p>
           </div>
-        ))}
-      </section>
+          {canRun && <RescreenButton screeningId={screening.id} entityId={screening.entity_id} subjects={screening.subjects} />}
+        </section>
+      )}
+      {inProgress && (
+        <p role="status" className="panel unknown p-5 md:p-6">
+          <span className="inline-block rounded-card bg-surface px-4 py-3 font-semibold">
+            Tarama arka planda çalışıyor; sayfa kendiliğinden yenilenir. Bitene kadar bu dosya için sonuç yoktur.
+          </span>
+        </p>
+      )}
+      {confirmed.length > 0 && (
+        <p className="panel bg-danger-soft p-5 font-semibold text-danger">
+          Onaylanan:{" "}
+          {confirmed
+            .map((c) => `${c.caption}${c.topics.length ? ` (${[...new Set(c.topics.map(topicLabel))].join(", ")})` : ""}`)
+            .join("; ")}
+        </p>
+      )}
 
-      <section className="panel p-5">
-        <h2 className="mb-3 eyebrow">
-          Taranan özneler
-        </h2>
-        <ul className="divide-y divide-border">
-          {screening.subjects.map((subject) => (
-            <li key={subject.key} className="py-2 text-sm">
-              <div className="flex justify-between gap-3">
-                <span className="text-fg">{subject.name}</span>
-                <span className="text-xs text-muted">
-                  {roleLabel(subject.role, subject.type === "person")}
+      {selected && (
+        <GerekceProvider key={selected.id}>
+          <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[14.75rem_minmax(0,1fr)_18rem]">
+            <aside aria-label="Adaylar" className="panel p-4 lg:col-span-2 xl:col-span-1">
+              <h2 className="mb-2 px-1.5 font-semibold">
+                {screening.summary.total} aday{" "}
+                <span className="block text-sm font-normal text-muted">
+                  {screening.summary.pending} bekliyor, {screening.summary.confirmed} onaylı, {screening.summary.dismissed} elendi
                 </span>
-              </div>
-              <div className="font-mono text-xs text-muted">
-                {subject.normalized}
-                {subject.stripped.length > 0 && ` (atılan ek: ${subject.stripped.join(", ")})`}
-              </div>
-              <SubjectOutcome subject={subject} />
-            </li>
-          ))}
-        </ul>
-      </section>
+              </h2>
+              <CandidateList candidates={ordered} selected={selected.id} hrefFor={hrefFor} />
+              {others.length > 0 && (
+                <div className="mt-4 max-xl:hidden">
+                  <h2 className="mb-1 px-1.5 font-semibold">Sıradaki taramalar</h2>
+                  <ul>
+                    {others.map((s) => (
+                      <li key={s.id}>
+                        <Link href={`/screenings/${s.id}`} className="row-link px-1.5 py-2">
+                          <span className="block truncate text-sm font-semibold">{s.subject_name}</span>
+                          <span className={`block text-xs ${s.status === "failed" ? "text-danger" : "text-muted"}`}>
+                            {s.status === "failed" ? "Sonuç yok" : `${s.summary.pending} aday bekliyor`}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </aside>
 
-      {pending.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="eyebrow">
-            İnceleme bekleyen eşleşmeler
-          </h2>
-          <ul className="space-y-3">
-            {pending.map((candidate) => (
-              <CandidateCard
-                key={candidate.id}
-                candidate={candidate}
-                screeningId={screening.id}
-                canDecide={canDecide}
-                thresholds={screening.thresholds}
-                isPerson={personKeys.has(candidate.subject_key)}
-              />
-            ))}
-          </ul>
+            <Comparison
+              candidate={selected}
+              subject={subject}
+              fields={fields}
+              words={words}
+              name={counts.name}
+              canDecide={canDecide}
+            />
+
+            <aside className="panel space-y-4 p-4 lg:sticky lg:top-3" aria-label="Puan ve karar">
+              <PuanHalkasi score={selected.score} thresholds={screening.thresholds} />
+              <EsikBandi score={selected.score} thresholds={screening.thresholds} />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`chip ${DECISION_TONE[selected.decision]}`}>{DECISION_LABELS[selected.decision]}</span>
+                <span className="chip chip-neutral">{BAND_LABELS[selected.band]}</span>
+              </div>
+              {selected.review_note !== null && (
+                <p className="text-sm break-words">
+                  <span className="font-semibold">Gerekçe:</span> {selected.review_note}
+                  {selected.decided_automatically && " (eşik bandı tarafından otomatik)"}
+                </p>
+              )}
+              {selected.reviewed_at !== null && (
+                <p className="text-sm text-muted">Karar zamanı {formatDateTime(selected.reviewed_at)}</p>
+              )}
+              {selected.carried_from_id !== null && (
+                <p className="text-sm text-muted">
+                  Bu karar önceki taramada verildi ve aynı kişi ile aynı liste kaydı için buraya taşındı.
+                </p>
+              )}
+              {canDecide ? (
+                <MatchReview
+                  screeningId={screening.id}
+                  candidate={{ id: selected.id, decision: selected.decision, caption: selected.caption }}
+                  nextHref={selected.decision === "pending" && nextPending ? hrefFor(nextPending) : null}
+                />
+              ) : (
+                <p className="rounded-card bg-subtle p-3.5 text-sm text-muted">Kararı uyum görevlisi ya da sahip verir.</p>
+              )}
+              {ordered.length > 1 && (
+                <AdayGezinme
+                  prev={hrefFor(ordered[(index - 1 + ordered.length) % ordered.length])}
+                  next={hrefFor(ordered[(index + 1) % ordered.length])}
+                />
+              )}
+            </aside>
+          </div>
+        </GerekceProvider>
+      )}
+
+      {!selected && screening.status === "completed" && (
+        <section className={`panel flex items-start gap-4 p-5 md:p-6 ${TONE_CLASSES[headline.tone] === "chip-success" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+          <Link2Off aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <p>
+            <strong className="block font-semibold">{headline.text}</strong>
+            Taranan öznelerin hiçbiri, eşiğin üstünde bir liste kaydına benzemedi. Sonuç yalnız aşağıdaki listeler ve sürümler için
+            geçerlidir.
+          </p>
         </section>
       )}
 
-      {decided.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="eyebrow">
-            Karara bağlanmış eşleşmeler
+      <div className="deck">
+        <section className="panel p-5 md:p-6 lg:col-span-7" aria-labelledby="ozne-baslik">
+          <h2 id="ozne-baslik" className="section-title mb-2">
+            Taranan özneler
           </h2>
-          {/* Elenen adaylar da gösterilir: dosya raporu (E1.5) "gerekçesiyle elenen
-              eşleşmeler"i içermek zorundadır. */}
-          <ul className="space-y-3">
-            {decided.map((candidate) => (
-              <CandidateCard
-                key={candidate.id}
-                candidate={candidate}
-                screeningId={screening.id}
-                canDecide={canDecide}
-                thresholds={screening.thresholds}
-                isPerson={personKeys.has(candidate.subject_key)}
-              />
+          <ul className="rows">
+            {screening.subjects.map((s) => (
+              <li key={s.key} className="flex items-start justify-between gap-4 py-2.5">
+                <div className="min-w-0">
+                  <span className="block font-semibold break-words">{s.name}</span>
+                  <span className="block text-sm break-words text-muted">
+                    Aranan biçim: {s.normalized}
+                    {s.stripped.length > 0 && ` (atılan ek: ${s.stripped.join(", ")})`}
+                  </span>
+                  {s.outcome === "failed" && (
+                    <span className="block text-sm break-words text-danger">Taranamadı: {s.outcome_reason ?? "neden kaydedilmemiş"}</span>
+                  )}
+                  {s.outcome === "truncated" && (
+                    <span className="block text-sm break-words text-warning">
+                      Liste kesildi: {s.outcome_reason ?? "tamamı gösterilemedi"}
+                    </span>
+                  )}
+                </div>
+                <span className="chip chip-neutral shrink-0">{roleLabel(s.role, s.type === "person")}</span>
+              </li>
             ))}
           </ul>
         </section>
-      )}
-
-      <section className="panel p-5 text-xs text-muted">
-        <h2 className="eyebrow mb-2">Koşu bilgisi</h2>
-        <dl className="grid gap-1 sm:grid-cols-2">
-          <div>
-            <dt className="inline font-medium">Veri kümesi: </dt>
-            <dd className="inline font-mono">{screening.dataset}</dd>
-          </div>
-          <div>
-            <dt className="inline font-medium">Algoritma: </dt>
-            <dd className="inline font-mono">{screening.algorithm}</dd>
-          </div>
-          <div>
-            <dt className="inline font-medium">Eşikler: </dt>
-            <dd className="inline break-words">{formatThresholds(screening.thresholds)}</dd>
-          </div>
-          <div>
-            <dt className="inline font-medium">Liste sürümleri: </dt>
-            <dd className="inline font-mono break-all">
-              {datasetVersions(screening.dataset_versions)}
-            </dd>
-          </div>
-        </dl>
-      </section>
+        <section className="panel p-5 md:p-6 lg:col-span-5" aria-labelledby="kosu-baslik">
+          <h2 id="kosu-baslik" className="section-title mb-2 flex items-center gap-2">
+            <Link2 aria-hidden="true" className="size-4 text-muted" />
+            Koşu bilgisi
+          </h2>
+          <dl className="rows text-sm">
+            {[
+              ["Veri kümesi", screening.dataset],
+              ["Algoritma", screening.algorithm],
+              ["Eşikler", formatThresholds(screening.thresholds)],
+              ["Liste sürümleri", datasetVersions(screening.dataset_versions)],
+            ].map(([label, value]) => (
+              <div key={label} className="grid gap-x-4 py-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                <dt className="text-muted">{label}</dt>
+                <dd className="font-medium break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
     </div>
   );
 }

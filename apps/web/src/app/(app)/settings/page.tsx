@@ -2,6 +2,8 @@
 // girer), ekip ve rolleri, kendi ekranı olan ayarlara yönlendirme. Okuma bütün rollere açıktır;
 // yazma yetkisi API'de (RequireSettingsWrite) ayrıca kapılıdır.
 
+import { Baslik } from "@/components/baslik";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 import { LoadFailed } from "@/components/notices";
@@ -88,22 +90,19 @@ export default async function SettingsPage() {
   ];
 
   return (
-    <div className="page space-y-6">
-      <div>
-        <h1 className="page-title">Ayarlar</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted">
-          Kurumunuzun tarama davranışı ve ekibi. Her değişiklik kimin, ne zaman ve hangi gerekçeyle yaptığıyla
-          denetim izine yazılır.
-        </p>
-      </div>
+    <div className="page">
+      <Baslik
+        baslik="Ayarlar"
+        aciklama="Kurumunuzun tarama davranışı ve ekibi. Her değişiklik kimin, ne zaman ve hangi gerekçeyle yaptığıyla denetim izine yazılır."
+      />
 
-      <section aria-labelledby="esik-baslik" className="panel space-y-5 p-5">
+      <section aria-labelledby="esik-baslik" className="panel space-y-5 p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="esik-baslik" className="eyebrow">
+            <h2 id="esik-baslik" className="section-title">
               Tarama eşik bandı
             </h2>
-            <p className="mt-1 max-w-prose text-xs text-muted">
+            <p className="mt-1 max-w-prose text-sm text-muted">
               Eşleşme skoru adayın hangi kuyruğa düşeceğini belirler. Bant yalnız sonraki taramaları etkiler;
               geçmiş taramalar kendi bantlarıyla kayıtlıdır.{" "}
               {settings === null ? null : stored ? "Kurumunuza özel bant geçerli." : "Şu an motor varsayılanı geçerli."}
@@ -121,16 +120,16 @@ export default async function SettingsPage() {
           <ThresholdSettings initial={thresholds} canEdit={canEdit} />
         )}
         {!canEdit && (
-          <p className="text-xs text-muted">
+          <p className="text-sm text-muted">
             Eşik bandını sahip ve uyum görevlisi değiştirir; rolünüz ({ROLE_LABELS[user.role]}) bu ayarı yalnız
             görür.
           </p>
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section aria-labelledby="ekip-baslik" className="panel p-5">
-          <h2 id="ekip-baslik" className="eyebrow">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <section aria-labelledby="ekip-baslik" className="panel p-5 md:p-6">
+          <h2 id="ekip-baslik" className="section-title">
             Ekip
           </h2>
           {members === null ? (
@@ -142,18 +141,21 @@ export default async function SettingsPage() {
           )}
         </section>
 
-        <section aria-labelledby="diger-baslik" className="panel p-5">
-          <h2 id="diger-baslik" className="eyebrow">
+        <section aria-labelledby="diger-baslik" className="panel p-5 md:p-6">
+          <h2 id="diger-baslik" className="section-title">
             Kendi ekranı olan ayarlar
           </h2>
-          <ul className="mt-3 divide-y divide-border">
+          <ul className="mt-3 rows">
             {elsewhere
               .filter((e) => e.roles.includes(user.role))
               .map((e) => (
                 <li key={e.href}>
-                  <Link href={e.href} className="row-link -mx-2 rounded-md px-2 py-2.5">
-                    <span className="block text-sm font-medium text-primary">{e.title} →</span>
-                    <span className="mt-0.5 block text-xs text-muted">{e.text}</span>
+                  <Link href={e.href} className="row-link -mx-3 flex items-center justify-between gap-3 px-3 py-3">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{e.title}</span>
+                      <span className="mt-0.5 block text-sm text-muted">{e.text}</span>
+                    </span>
+                    <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted" />
                   </Link>
                 </li>
               ))}
@@ -162,14 +164,14 @@ export default async function SettingsPage() {
       </div>
 
       {canReadAudit && (
-        <section aria-labelledby="gecmis-baslik" className="panel p-5">
+        <section aria-labelledby="gecmis-baslik" className="panel p-5 md:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="gecmis-baslik" className="eyebrow">
+            <h2 id="gecmis-baslik" className="section-title">
               Eşik değişiklikleri
             </h2>
             <Link
               href="/audit?action=tenant_setting.update"
-              className="inline-flex min-h-8 items-center text-xs text-primary hover:underline"
+              className="inline-flex min-h-8 items-center text-sm link"
             >
               Denetim izinde aç
             </Link>
@@ -181,18 +183,18 @@ export default async function SettingsPage() {
           ) : history.items.length === 0 ? (
             <p className="mt-3 text-sm text-muted">Eşik bandı hiç değiştirilmedi.</p>
           ) : (
-            <ol className="mt-3 divide-y divide-border">
+            <ol className="mt-3 rows">
               {history.items.map((e) => (
                 <li key={e.id} className="grid gap-1 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
-                  <div className="font-mono text-xs text-muted tabular-nums">
+                  <div className="text-sm text-muted">
                     #{e.seq} · {formatDateTime(e.occurred_at)}
                   </div>
                   <div className="min-w-0 text-sm">
-                    <div className="text-fg">
-                      <span className="font-mono tabular-nums">{band(e.payload.value)}</span>
+                    <div>
+                      <span className="font-semibold">{band(e.payload.value)}</span>
                       <span className="text-muted"> · {e.actor_label ?? "sistem"}</span>
                     </div>
-                    <div className="mt-0.5 text-xs break-words text-muted">
+                    <div className="mt-0.5 break-words text-muted">
                       {e.payload.note ?? "Gerekçe yazılmamış (gerekçe zorunluluğundan önceki kayıt)."}
                     </div>
                   </div>
@@ -200,7 +202,7 @@ export default async function SettingsPage() {
               ))}
             </ol>
           )}
-          <p className="mt-3 text-xs text-muted">Sıra: alt sınır · eleme · işaretleme.</p>
+          <p className="mt-3 text-sm text-muted">Sıra: alt sınır · eleme · işaretleme.</p>
         </section>
       )}
     </div>

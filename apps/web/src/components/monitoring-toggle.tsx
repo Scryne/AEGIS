@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Anahtar } from "@/components/anahtar";
 import { apiError } from "@/lib/api-error";
 
 export function MonitoringToggle({ entityId, monitored }: { entityId: string; monitored: boolean }) {
@@ -37,8 +38,8 @@ export function MonitoringToggle({ entityId, monitored }: { entityId: string; mo
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p className="text-sm font-medium text-fg">Sürekli izleme</p>
-        <p className="text-xs text-muted">
+        <p className="font-semibold">Sürekli izleme</p>
+        <p className="text-sm text-muted">
           {monitored
             ? "Her gece yeni liste verisiyle yeniden taranıyor; fark çıkarsa İzleme sayfasında alarm görünür."
             : "Kapalı. Açarsanız her gece yeniden taranır ve önceki sonuçla karşılaştırılır."}
@@ -49,24 +50,7 @@ export function MonitoringToggle({ entityId, monitored }: { entityId: string; mo
           </p>
         )}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={monitored}
-        aria-label="Sürekli izleme"
-        onClick={toggle}
-        disabled={busy}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors disabled:opacity-60 ${
-          monitored ? "border-primary bg-primary" : "border-border bg-bg"
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full border border-border bg-surface shadow-sm transition-transform ${
-            monitored ? "translate-x-[20px]" : "translate-x-0"
-          }`}
-        />
-      </button>
+      <Anahtar on={monitored} label="Sürekli izleme" busy={busy} onToggle={toggle} />
     </div>
   );
 }

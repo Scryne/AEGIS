@@ -30,6 +30,9 @@ class TokenPayload(BaseModel):
     typ: str  # token türü (access | refresh)
     exp: int  # sona erme (unix epoch)
     iat: float | None = None  # verilme anı (kesirli); oturum iptal damgasıyla karşılaştırılır
+    sid: str | None = (
+        None  # oturum kimliği; aynı girişten doğan jetonlar paylaşır (çıkış bunu kapatır)
+    )
 
 
 class ResetTokenPayload(BaseModel):
@@ -46,7 +49,13 @@ def _encode(payload: dict[str, object], secret: str) -> str:
 
 
 def create_access_token(
-    *, user_id: uuid.UUID, tenant_id: uuid.UUID, role: str, secret: str, expires_in_minutes: int
+    *,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    role: str,
+    secret: str,
+    expires_in_minutes: int,
+    session_id: str | None = None,
 ) -> str:
     """Kısa ömürlü, imzalı bir erişim token'ı üretir."""
     now = datetime.now(UTC)
@@ -56,6 +65,7 @@ def create_access_token(
             "tenant_id": str(tenant_id),
             "role": role,
             "typ": TYPE_ACCESS,
+            "sid": session_id,
             "iat": now.timestamp(),
             "exp": int((now + timedelta(minutes=expires_in_minutes)).timestamp()),
         },
@@ -64,7 +74,13 @@ def create_access_token(
 
 
 def create_refresh_token(
-    *, user_id: uuid.UUID, tenant_id: uuid.UUID, role: str, secret: str, expires_in_days: int
+    *,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    role: str,
+    secret: str,
+    expires_in_days: int,
+    session_id: str | None = None,
 ) -> str:
     """Uzun ömürlü, imzalı bir yenileme token'ı üretir (erişim token'ı tazelemek için)."""
     now = datetime.now(UTC)
@@ -74,6 +90,7 @@ def create_refresh_token(
             "tenant_id": str(tenant_id),
             "role": role,
             "typ": TYPE_REFRESH,
+            "sid": session_id,
             "iat": now.timestamp(),
             "exp": int((now + timedelta(days=expires_in_days)).timestamp()),
         },

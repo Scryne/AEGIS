@@ -1,7 +1,8 @@
 """Oturum iptal damgası birim testleri (ekipten çıkarma).
 
-Redis yerine sözlük tabanlı küçük bir sahte kullanılır: yalnız ``set(ex=)`` ve ``get``
-davranışı ölçülür. Gerçek Redis ile uçtan uca davranış ``apps/api`` entegrasyon testlerinde.
+Redis yerine sözlük tabanlı küçük bir sahte kullanılır: yalnız ``set(ex=)`` ve
+``mget`` davranışı ölçülür. Gerçek Redis ile uçtan uca davranış ``apps/api``
+entegrasyon testlerinde.
 """
 
 from __future__ import annotations
@@ -13,7 +14,11 @@ from typing import Any
 import pytest
 
 from aegis_core.services import session_revocation
-from aegis_core.services.session_revocation import is_token_revoked, revoke_user_sessions
+from aegis_core.services.session_revocation import (
+    is_token_revoked,
+    revoke_session,
+    revoke_user_sessions,
+)
 
 
 class _SahteRedis:
@@ -28,6 +33,9 @@ class _SahteRedis:
 
     async def get(self, key: str) -> str | None:
         return self.veri.get(key)
+
+    async def mget(self, keys: list[str]) -> list[str | None]:
+        return [self.veri.get(k) for k in keys]
 
 
 async def test_damga_yokken_jeton_gecerli() -> None:
@@ -73,3 +81,13 @@ async def test_sifir_ya_da_negatif_sure_en_az_bir_saniye_olur() -> None:
     redis = _SahteRedis()
     await revoke_user_sessions(redis, uuid.uuid4(), ttl_seconds=0)  # type: ignore[arg-type]
     assert list(redis.sure.values()) == [1]
+
+
+async def test_cikis_yalniz_o_oturumu_kapatir() -> None:
+    redis = _SahteRedis()
+    uid, simdi = uuid.uuid4(), time.time()
+    await revoke_session(redis, "oturum-a", ttl_seconds=60)  # type: ignore[arg-type]
+    assert await is_token_revoked(redis, uid, simdi, "oturum-a") is True  # type: ignore[arg-type]
+    assert await is_token_revoked(redis, uid, simdi, "oturum-b") is False  # type: ignore[arg-type]
+    assert await is_token_revoked(redis, uid, simdi) is False  # type: ignore[arg-type]
+    assert list(redis.sure.values()) == [60]

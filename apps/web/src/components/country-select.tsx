@@ -8,7 +8,7 @@ import { COUNTRY_OPTIONS } from "@/lib/ulkeler";
 export function CountrySelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-medium text-muted">Ülke</span>
+      <span className="mb-1.5 block text-sm font-semibold">Ülke</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} className="field">
         <option value="">Bilinmiyor</option>
         {COUNTRY_OPTIONS.map((option) => (

@@ -30,21 +30,21 @@ export function SibCreate({ entityId }: { entityId: string }) {
   }
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       <button
         type="button"
         onClick={create}
         disabled={busy}
-        className="rounded-md border border-danger px-3 py-1.5 text-sm font-medium text-danger disabled:opacity-50"
+        className="btn-quiet"
       >
         {busy ? "Hazırlanıyor…" : "ŞİB taslağı hazırla"}
       </button>
-      <p className="text-xs text-muted">
+      <p className="text-sm text-muted">
         Kimlik, gerçek faydalanıcı ve risk bulguları dosyadan aktarılır; kategori ve açıklama sizin
         kararınızdır.
       </p>
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

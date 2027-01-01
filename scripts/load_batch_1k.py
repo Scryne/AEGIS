@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import time
 import uuid
 
@@ -78,6 +79,8 @@ def main() -> None:
             200, json={"responses": {k: {"status": 200, "results": []} for k in queries}}
         )
 
+    # Ölçüm kendi kurumunu açar; dışarıdan kayıt varsayılan kapalıdır.
+    os.environ.setdefault("SELF_REGISTRATION_ENABLED", "true")
     with TestClient(create_app()) as c:
         http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://yente")
         c.app.state.yente_client = YenteClient("http://yente", client=http)  # type: ignore[attr-defined]

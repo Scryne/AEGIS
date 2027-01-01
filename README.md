@@ -13,11 +13,14 @@ dossier. AEGIS **documents and supports** the compliance decision; it never make
 | | |
 |---|---|
 | ![Dashboard](docs/screenshots/02-dashboard.webp) | ![Confirmed match](docs/screenshots/03-screening-confirmed.webp) |
-| **Dashboard** — review queue, latest screenings, audit activity | **Screening** — confirmed match with score, reasons, source and rationale |
+| **Dashboard**: what is waiting for a decision, the next match in preview, state of the register | **Screening**: customer record and list record side by side, field by field; missing data is "unknown", never "clear" |
 | ![Entity](docs/screenshots/04-entity.webp) | ![Audit trail](docs/screenshots/05-audit.webp) |
-| **Entity file** — risk verdict, dossier export, extraction proposals | **Audit trail** — hash-chained, verified on every view |
+| **Entity file**: beneficial owners, risk score breakdown, dossier export | **Audit trail**: hash-chained, verified on every view |
 | ![Landing](docs/screenshots/01-landing.webp) | |
 | **Landing** | |
+
+Every name on the screens is fictional. The interface is Turkish; its design rules are in
+`DESIGN.md` and the map of every screen function in `docs/arayuz-islev-envanteri.md`.
 
 ## Architecture (Phase 1)
 
@@ -54,6 +57,7 @@ The demo screens against the **evaluation** yente index (34 fictional reference 
 docker compose -f infra/compose/docker-compose.yml up -d postgres redis minio
 docker compose -f infra/compose/docker-compose.evals.yml up -d      # yente :8002 + ES
 # .env: YENTE_URL=http://localhost:8002  YENTE_DATASET=aegis_eval
+#       SELF_REGISTRATION_ENABLED=true      # off by default; the seed script opens its own tenant
 #       FIELD_ENCRYPTION_KEY=$(uv run python -c "from aegis_core.security.encryption import generate_key; print(generate_key())")
 uv run alembic upgrade head
 uv sync --group extraction        # optional: Docling PDF extraction (~2 GB, PyTorch)
@@ -77,10 +81,10 @@ can be re-queued from the entity page (`POST /documents/{id}/extract`).
 ## Tests
 
 ```bash
-uv run pytest                   # unit + normalization recall floor (454)
-uv run pytest -m integration    # cross-tenant isolation gate, testcontainers (180)
+uv run pytest                   # unit + normalization recall floor (455)
+uv run pytest -m integration    # cross-tenant isolation gate, testcontainers (184)
 YENTE_TEST_URL=http://localhost:8002 uv run pytest -m screening   # end-to-end recall (36)
-pnpm --filter @aegis/web test   # web helpers: session, dates, labels, risk headlines (17)
+pnpm --filter @aegis/web test   # web helpers: session, dates, labels, risk headlines, match comparison (25)
 ```
 
 CI additionally runs ruff, mypy (strict), the OpenAPI drift check, gitleaks, `pip-audit` and

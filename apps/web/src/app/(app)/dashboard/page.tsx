@@ -1,19 +1,30 @@
-import { ArrowRight, ShieldAlert } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { Baslik } from "@/components/baslik";
+import { BekleyenKuyruk, type KuyrukSatiri } from "@/components/bekleyen-kuyruk";
 import { FreshnessNotice, LoadFailed } from "@/components/notices";
-import { StatTile } from "@/components/stat-tile";
-import type { CaseSummary } from "@/lib/cases";
+import { dueText, type CaseRow, type CaseSummary } from "@/lib/cases";
+import type { Entity } from "@/lib/entities";
+import { alignNames, compareFields } from "@/lib/eslesme";
+import { elapsed } from "@/lib/metin";
+import type { AuditEventPage } from "@/lib/reports";
+import { ACTION_LABELS } from "@/lib/reports";
+import type {
+  DatasetFreshness,
+  EntityState,
+  Screening,
+  ScreeningActivity,
+  ScreeningDetail,
+  ScreeningList,
+  ScreeningOverview,
+} from "@/lib/screening";
+import { formatScore, riskHeadline } from "@/lib/screening";
 import { serverJson } from "@/lib/server/backend";
 import { getCurrentUser, ROLE_LABELS } from "@/lib/server/user";
 import type { Role } from "@/lib/server/user";
-import type { EntityList } from "@/lib/entities";
-import type { AuditEventPage } from "@/lib/reports";
-import { ACTION_LABELS } from "@/lib/reports";
-import type { DatasetFreshness, ScreeningList, ScreeningOverview } from "@/lib/screening";
-import { TONE_CLASSES, riskHeadline } from "@/lib/screening";
-import { formatDateTime } from "@/lib/tarih";
+import { formatDateOnly, formatDateTime } from "@/lib/tarih";
 
 export const metadata: Metadata = { title: "Panel" };
 
@@ -109,24 +120,87 @@ function thresholdSummary(settings: Setting[]): string {
   return raw && Object.keys(raw).length > 0 ? text : `${text} (varsayılan)`;
 }
 
+
+const ENTITY_STATES: { key: EntityState; label: string; dot: string }[] = [
+  { key: "confirmed", label: "Eşleşmesi onaylı", dot: "bg-[#ff5b4a]" },
+  { key: "pending", label: "Karar bekliyor", dot: "bg-[#ffb34d]" },
+  { key: "no_result", label: "Son taraması sonuçsuz", dot: "shadow-[inset_0_0_0_1.5px_#fff]" },
+  { key: "unscreened", label: "Hiç taranmadı", dot: "shadow-[inset_0_0_0_1.5px_#9b948a]" },
+  { key: "dismissed", label: "Adayı elendi", dot: "bg-[#a69b8d]" },
+  { key: "clear", label: "Eşleşme yok", dot: "bg-[#574f46]" },
+];
+const MAX_DOTS = 200;
+
+/** Nokta başına varlık: 200'e kadar birebir, üstünde oranla; sıfır olmayan durum en az bir nokta alır. */
+function dotsFor(entities: ScreeningActivity["entities"]): { per: number; dots: string[] } {
+  const per = Math.max(1, Math.ceil(entities.total / MAX_DOTS));
+  const dots = ENTITY_STATES.flatMap(({ key, dot }) =>
+    new Array<string>(entities[key] === 0 ? 0 : Math.max(1, Math.round(entities[key] / per))).fill(dot),
+  );
+  return { per, dots };
+}
+
+function queueRow(screening: Screening, detail: ScreeningDetail | null, entity: Entity | null): KuyrukSatiri {
+  const headline = riskHeadline(screening);
+  const pending = (detail?.candidates ?? []).filter((c) => c.decision === "pending").sort((a, b) => b.score - a.score);
+  const top = pending[0];
+  const noResult = screening.status === "failed";
+  const base = {
+    id: screening.id,
+    ad: screening.subject_name,
+    baslik: headline.text,
+    sure: elapsed(screening.created_at),
+    puan: top ? formatScore(top.score) : null,
+    sonucYok: noResult,
+    acil: headline.tone === "danger",
+  };
+  if (top) {
+    const subject = screening.subjects.find((x) => x.key === top.subject_key);
+    const own = subject?.entity_id !== undefined && subject.entity_id === entity?.id ? entity : null;
+    return {
+      ...base,
+      onizleme: {
+        tur: "aday",
+        kaynak: top.datasets.join(", ") || "Liste adı yok",
+        liste: top.caption,
+        kelimeler: alignNames(top.subject_name, top.caption),
+        alanlar: compareFields(subject, own, top),
+        digerAday: pending.length - 1,
+      },
+    };
+  }
+  if (noResult) return { ...base, onizleme: { tur: "sonuc-yok", neden: screening.error ?? "Neden kaydedilmemiş." } };
+  return { ...base, onizleme: { tur: "okunamadi" } };
+}
+
 export default async function DashboardPage() {
   const user = await getCurrentUser();
   const canReadAudit = AUDIT_ROLES.includes(user.role);
-  const [overview, queue, recent, entities, freshness, audit, members, settings, cases] = await Promise.all([
+  const [overview, queue, recent, activity, freshness, audit, members, settings, cases] = await Promise.all([
     serverJson<ScreeningOverview>("/screenings/overview"),
-    serverJson<ScreeningList>("/screenings?needs_action=true&limit=6"),
+    serverJson<ScreeningList>("/screenings?needs_action=true&limit=5"),
     serverJson<ScreeningList>("/screenings?limit=6"),
-    serverJson<EntityList>("/entities?limit=1"),
+    serverJson<ScreeningActivity>("/screenings/activity?days=14"),
     serverJson<DatasetFreshness>("/screenings/datasets"),
     canReadAudit ? serverJson<AuditEventPage>("/audit/events?limit=6") : Promise.resolve(null),
     serverJson<Member[]>("/members"),
     serverJson<Setting[]>("/settings"),
-    serverJson<{ summary: CaseSummary }>("/cases?status=open&limit=1"),
+    serverJson<{ items: CaseRow[]; summary: CaseSummary }>("/cases?status=open&limit=5"),
   ]);
-  const canWriteSettings = user.role === "owner" || user.role === "compliance_officer";
+  const canDecide = user.role === "owner" || user.role === "compliance_officer";
+  const rows = await Promise.all(
+    (queue?.items ?? []).map(async (screening) => {
+      const [detail, entity] = await Promise.all([
+        screening.summary.pending > 0 ? serverJson<ScreeningDetail>(`/screenings/${screening.id}`) : Promise.resolve(null),
+        screening.summary.pending > 0 && screening.entity_id !== null
+          ? serverJson<Entity>(`/entities/${screening.entity_id}`)
+          : Promise.resolve(null),
+      ]);
+      return queueRow(screening, detail, entity);
+    }),
+  );
 
   const pending = overview?.pending ?? 0;
-  const confirmed = overview?.confirmed ?? 0;
   const failed = overview?.failed ?? 0;
   const openCases = cases?.summary.open ?? 0;
   const overdue = cases?.summary.overdue ?? 0;
@@ -136,225 +210,309 @@ export default async function DashboardPage() {
     pending,
     openCases,
     missing: overview === null || cases === null,
-    canDecide: canWriteSettings,
+    canDecide,
     canWrite: user.role !== "auditor",
   });
+  const n = (value: number | undefined) => (value === undefined ? "—" : value.toLocaleString("tr-TR"));
+  const unread = (ok: boolean, text: string) => (ok ? text : `${text} (yüklenemedi)`);
+  const peak = Math.max(1, ...(activity?.daily ?? []).map((d) => d.total));
+  const distribution = activity && activity.entities.total > 0 ? dotsFor(activity.entities) : null;
 
   return (
-    <div className="page space-y-6">
-      <h1 className="page-title">Panel</h1>
-
-      <section
-        aria-label="Günün durumu"
-        className="flex flex-col gap-4 rounded-card bg-ink p-5 text-ink-fg sm:flex-row sm:items-center sm:justify-between md:p-6"
-      >
-        <div className="flex min-w-0 gap-3.5">
-          <ShieldAlert
-            aria-hidden="true"
-            strokeWidth={1.75}
-            className={`mt-0.5 size-6 shrink-0 ${status.calm ? "text-ink-muted" : "text-seal"}`}
-          />
-          <div className="min-w-0">
-            <p className="text-lg leading-snug font-semibold text-balance">{status.title}</p>
-            <p className="mt-1 max-w-prose text-sm text-ink-muted">{status.detail}</p>
-          </div>
-        </div>
-        <Link
-          href={status.href}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-seal px-4 text-sm font-semibold text-ink transition-opacity hover:opacity-90"
-        >
-          {status.action}
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
-      </section>
+    <div className="page">
+      <Baslik
+        buyuk
+        ust={today()}
+        baslik={status.title}
+        aciklama={status.detail}
+        eylem={
+          <Link href={status.href} className="btn-primary">
+            {status.action}
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
+        }
+        sayilar={[
+          { deger: n(overview?.pending), etiket: unread(overview !== null, "karar bekleyen eşleşme"), href: "/screenings?view=bekleyen" },
+          { deger: n(overview?.confirmed), etiket: unread(overview !== null, "onaylanmış eşleşme"), href: "/screenings" },
+          {
+            deger: n(cases?.summary.open),
+            etiket: unread(cases !== null, overdue > 0 ? `açık vaka, ${overdue} tanesi gecikti` : "açık vaka"),
+            href: "/cases",
+          },
+          { deger: n(activity?.entities.total), etiket: unread(activity !== null, "kayıtlı varlık"), href: "/entities" },
+          {
+            deger: n(overview?.total),
+            etiket: unread(overview !== null, failed > 0 ? `tarama, ${failed} tanesi sonuçsuz` : "tarama"),
+            href: "/screenings",
+          },
+        ]}
+      />
 
       <FreshnessNotice freshness={freshness} />
 
-      {/* Beş kutucuk: dar ekranda iki sütun, beşincisi tek başına yarım satırda kalmasın diye satırı doldurur. */}
-      <section
-        aria-label="Özet"
-        className="grid grid-cols-2 gap-3 lg:grid-cols-5 max-lg:[&>*:last-child:nth-child(odd)]:col-span-2"
-      >
-        <StatTile
-          label="İnceleme bekleyen"
-          value={overview === null ? "—" : pending}
-          hint={overview === null ? "Yüklenemedi" : pending > 0 ? "Karar verilmemiş eşleşme" : "Bekleyen eşleşme yok"}
-          tone={pending > 0 ? "warning" : "neutral"}
-          href="/screenings?view=bekleyen"
-        />
-        <StatTile
-          label="Onaylanmış eşleşme"
-          value={overview === null ? "—" : confirmed}
-          hint={overview === null ? "Yüklenemedi" : "İnsan kararıyla"}
-          tone={confirmed > 0 ? "danger" : "neutral"}
-          href="/screenings"
-        />
-        <StatTile
-          label="Açık vaka"
-          value={cases === null ? "—" : openCases}
-          hint={cases === null ? "Yüklenemedi" : overdue > 0 ? `${overdue} tanesinin süresi geçti` : "Süresi geçen yok"}
-          tone={overdue > 0 ? "danger" : "neutral"}
-          href="/cases"
-        />
-        <StatTile
-          label="Kayıtlı varlık"
-          value={entities?.total ?? "—"}
-          hint={entities === null ? "Yüklenemedi" : "Şirket ve kişi"}
-          href="/entities"
-        />
-        <StatTile
-          label="Tarama"
-          value={overview?.total ?? "—"}
-          hint={overview === null ? "Yüklenemedi" : failed > 0 ? `${failed} tanesi sonuç vermedi` : "Sonuçsuz kalan yok"}
-          tone={failed > 0 ? "danger" : "neutral"}
-          href="/screenings"
-        />
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="min-w-0 space-y-6">
-          <section className="panel">
-            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <h2 className="eyebrow">İnceleme kuyruğu</h2>
-              <span className="font-mono text-xs text-muted">{queue?.total ?? "—"}</span>
-            </div>
-            {queue === null ? (
-              <div className="px-5 py-4">
-                <LoadFailed what="İnceleme kuyruğu" />
-              </div>
-            ) : queue.items.length === 0 ? (
-              <p className="px-5 py-4 text-sm text-muted">
-                Karar bekleyen eşleşme yok. Yeni bir müşteri için{" "}
-                <Link href="/screenings" className="text-primary underline underline-offset-2">
-                  tarama başlatın
-                </Link>
-                .
-              </p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {queue.items.map((screening) => {
-                  const headline = riskHeadline(screening);
-                  return (
-                    <li key={screening.id}>
-                      <Link href={`/screenings/${screening.id}`} className="row-link px-5 py-3">
-                        <div className={`rail rail-${headline.tone}`}>
-                          <div className="truncate text-sm font-medium text-fg">{screening.subject_name}</div>
-                          <div className="mt-0.5 text-xs text-muted">
-                            {headline.text} · <span className="font-mono">{formatDateTime(screening.created_at)}</span>
-                          </div>
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+      <div className="deck">
+        {queue === null ? (
+          <section className="panel p-5 md:p-6 lg:col-span-12">
+            <h2 className="section-title mb-3">Sizi bekleyenler</h2>
+            <LoadFailed what="İnceleme kuyruğu" />
           </section>
-
-          {canReadAudit && (
-            <section className="panel">
-              <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-                <h2 className="eyebrow">Son etkinlik</h2>
-                <Link href="/audit" className="inline-flex min-h-6 items-center text-xs font-medium text-primary underline-offset-2 hover:underline">
-                  Denetim izinin tamamı
+        ) : rows.length === 0 ? (
+          <section className="panel p-5 md:p-6 lg:col-span-12">
+            <h2 className="section-title mb-2">Sizi bekleyenler</h2>
+            <p className="text-sm text-muted">
+              Karar bekleyen ya da sonuçsuz kalan tarama yok.{" "}
+              {user.role !== "auditor" && (
+                <Link href="/screenings" className="link">
+                  Yeni müşteri tarayın
                 </Link>
-              </div>
-              {audit === null ? (
-                <div className="px-5 py-4">
-                  <LoadFailed what="Son etkinlik" />
-                </div>
-              ) : audit.items.length === 0 ? (
-                <p className="px-5 py-4 text-sm text-muted">Henüz kayıtlı eylem yok.</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {audit.items.map((event) => (
-                    <li key={event.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
-                      <span className="min-w-0 truncate text-fg">
-                        {ACTION_LABELS[event.action] ?? event.action}
-                        {event.actor_label !== null && (
-                          <span className="text-muted"> · {event.actor_label}</span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-mono text-xs text-muted">{formatDateTime(event.occurred_at)}</span>
-                    </li>
-                  ))}
-                </ul>
               )}
-            </section>
-          )}
-        </div>
+            </p>
+          </section>
+        ) : (
+          <BekleyenKuyruk satirlar={rows} toplam={queue.total} kararVerir={canDecide} />
+        )}
 
-        <div className="min-w-0 space-y-6">
-          <section className="panel">
-            <div className="border-b border-border px-5 py-3.5">
-              <h2 className="eyebrow">Son taramalar</h2>
-            </div>
-            {recent === null ? (
-              <div className="px-5 py-4">
-                <LoadFailed what="Son taramalar" />
+        <section className="panel bg-night-raised p-5 text-white md:p-6 lg:col-span-4 lg:self-stretch" aria-labelledby="dagilim-baslik">
+          <h2 id="dagilim-baslik" className="section-title text-white">
+            Kayıtlı varlıklar ne durumda?
+          </h2>
+          {activity === null ? (
+            <p role="alert" className="mt-3 text-sm text-[#ffb4aa]">
+              Dağılım yüklenemedi; bu, kayıt olmadığı anlamına gelmez. Sayfayı yenileyin.
+            </p>
+          ) : distribution === null ? (
+            <p className="mt-3 text-sm text-night-muted">Henüz kayıtlı varlık yok.</p>
+          ) : (
+            <>
+              <div aria-hidden="true" className="my-5 grid grid-cols-20 gap-[5px]">
+                {distribution.dots.map((dot, i) => (
+                  <i key={i} className={`aspect-square max-w-4 rounded-full ${dot}`} />
+                ))}
               </div>
-            ) : recent.items.length === 0 ? (
-              <p className="px-5 py-4 text-sm text-muted">Henüz tarama yapılmadı.</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {recent.items.map((screening) => {
-                  const headline = riskHeadline(screening);
+              <dl className="grid gap-x-5 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                {ENTITY_STATES.map((state) => (
+                  <div key={state.key} className="flex items-baseline gap-2">
+                    <i aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${state.dot}`} />
+                    <dt className="text-night-muted">{state.label}</dt>
+                    <dd className="ml-auto font-semibold">{activity.entities[state.key].toLocaleString("tr-TR")}</dd>
+                  </div>
+                ))}
+              </dl>
+              {distribution.per > 1 && (
+                <p className="mt-4 text-xs text-night-muted">Her nokta yaklaşık {distribution.per.toLocaleString("tr-TR")} varlık.</p>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="panel flex flex-col p-5 md:p-6 lg:col-span-8 lg:self-stretch" aria-labelledby="gunluk-baslik">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+            <h2 id="gunluk-baslik" className="section-title">
+              Son 14 gün
+            </h2>
+            <p className="text-sm text-muted">Günlük tarama; taralı kısım sonuç vermeyenler</p>
+          </div>
+          {activity === null ? (
+            <div className="mt-3">
+              <LoadFailed what="Günlük tarama sayıları" />
+            </div>
+          ) : (
+            <>
+              <div aria-hidden="true" className="mt-5 flex h-52 items-end gap-1.5 md:gap-2 lg:h-auto lg:min-h-48 lg:flex-1">
+                {activity.daily.map((d, i) => {
+                  const last = i === activity.daily.length - 1;
                   return (
-                    <li key={screening.id}>
-                      <Link href={`/screenings/${screening.id}`} className="row-link px-5 py-3">
-                        <span className="block truncate text-sm text-fg">{screening.subject_name}</span>
-                        <span className="mt-1 flex flex-wrap items-center gap-2">
-                          <span className={`rounded border px-1.5 py-0.5 text-xs ${TONE_CLASSES[headline.tone]}`}>
-                            {headline.text}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
+                    <div key={d.day} className={`flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5 text-xs ${last ? "font-bold text-fg" : "text-muted"}`}>
+                      <span>{d.total > 0 ? d.total : ""}</span>
+                      <span
+                        className={`flex w-full flex-col overflow-hidden rounded-[10px] ${last ? "bg-accent" : "bg-[#cfc8be]"}`}
+                        style={{ height: d.total === 0 ? "3px" : `${Math.max(6, (d.total / peak) * 78)}%` }}
+                      >
+                        {d.failed > 0 && <span className="unknown" style={{ height: `${(d.failed / d.total) * 100}%` }} />}
+                      </span>
+                      <span className={`whitespace-nowrap ${i % 2 === 0 ? "max-sm:invisible" : ""} ${last ? "max-sm:-ml-3" : ""}`}>{last ? "Bugün" : Number(d.day.slice(8))}</span>
+                    </div>
                   );
                 })}
+              </div>
+              <table className="sr-only">
+                <caption>Gün gün tarama sayısı</caption>
+                <thead>
+                  <tr>
+                    <th>Gün</th>
+                    <th>Tarama</th>
+                    <th>Sonuç vermeyen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activity.daily.map((d) => (
+                    <tr key={d.day}>
+                      <td>{formatDateOnly(d.day)}</td>
+                      <td>{d.total}</td>
+                      <td>{d.failed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </section>
+
+        <div className="flex flex-col gap-3 lg:col-span-5 lg:self-stretch">
+          <section className="panel p-5 md:p-6" aria-labelledby="vaka-baslik">
+            <SectionHead id="vaka-baslik" title="Vakalar" href="/cases" link="Hepsi" />
+            {cases === null ? (
+              <LoadFailed what="Vakalar" />
+            ) : cases.items.length === 0 ? (
+              <p className="text-sm text-muted">Açık vaka yok.</p>
+            ) : (
+              <ul className="rows">
+                {cases.items.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/cases/${c.id}`} className="row-link -mx-2 flex items-center justify-between gap-3 px-2 py-2.5">
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">{c.title}</span>
+                        <span className="block truncate text-sm text-muted">{c.entity_name ?? "(silinmiş kayıt)"}</span>
+                      </span>
+                      <span className={`chip shrink-0 ${c.overdue ? "chip-danger" : ""}`}>{dueText(c.due_at)}</span>
+                    </Link>
+                  </li>
+                ))}
               </ul>
             )}
           </section>
 
-          <section className="panel p-5">
-            <h2 className="eyebrow mb-3">Ekip</h2>
-            {members === null && <LoadFailed what="Ekip" />}
-            <ul className="divide-y divide-border">
-              {(members ?? []).map((m) => (
-                <li key={m.user_id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 truncate text-fg">{m.full_name ?? m.email}</span>
-                  <span className="shrink-0 text-muted">{ROLE_LABELS[m.role as Role] ?? m.role}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="panel p-5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="eyebrow">Kurum ayarları</h2>
-              <Link href="/settings" className="inline-flex min-h-8 items-center text-xs text-primary hover:underline">
-                {canWriteSettings ? "Düzenle" : "Görüntüle"}
-              </Link>
-            </div>
-            <dl className="space-y-2 text-sm">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">Tarama eşik bandı</dt>
-                <dd className="font-mono text-xs text-fg tabular-nums">{settings === null ? "Yüklenemedi" : thresholdSummary(settings)}</dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">Olumsuz haber (beta)</dt>
-                <dd className="text-fg">
-                  {settings === null
-                    ? "Yüklenemedi"
-                    : settings.find((s) => s.key === "adverse_media_beta")?.value?.enabled === true
-                      ? "Açık"
-                      : "Kapalı"}
-                </dd>
-              </div>
-            </dl>
+          <section className="panel flex-1 p-5 md:p-6" aria-labelledby="liste-baslik">
+            <h2 id="liste-baslik" className="section-title mb-3">
+              Listeler ne kadar taze?
+            </h2>
+            {freshness === null ? (
+              <LoadFailed what="Liste durumu" />
+            ) : freshness.datasets.length === 0 ? (
+              <p className="text-sm text-muted">Liste senkronu henüz çalışmadı.</p>
+            ) : (
+              <ul className="rows">
+                {freshness.datasets.map((d) => (
+                  <li key={d.name} className="flex items-center justify-between gap-3 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold" title={d.title ?? d.name}>
+                        {d.title ?? d.name}
+                      </span>
+                      <span className="block text-sm text-muted">
+                        {d.entity_count === null ? "Kayıt sayısı bilinmiyor" : `${d.entity_count.toLocaleString("tr-TR")} kayıt`}
+                      </span>
+                    </span>
+                    <span className={`chip shrink-0 ${d.age_hours === null ? "chip-neutral" : d.stale ? "chip-warning" : "chip-success"}`}>
+                      {d.age_hours === null ? "Tarihi yok" : d.age_hours < 1 ? "1 saatten yeni" : `${Math.floor(d.age_hours)} saatlik`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
+
+        <section className="panel p-5 md:p-6 lg:col-span-7 lg:self-stretch" aria-labelledby="son-baslik">
+          <SectionHead id="son-baslik" title="Son taramalar" href="/screenings" link="Hepsi" />
+          {recent === null ? (
+            <LoadFailed what="Son taramalar" />
+          ) : recent.items.length === 0 ? (
+            <p className="text-sm text-muted">Henüz tarama yapılmadı.</p>
+          ) : (
+            <ul className="rows">
+              {recent.items.map((screening) => {
+                const headline = riskHeadline(screening);
+                return (
+                  <li key={screening.id}>
+                    <Link href={`/screenings/${screening.id}`} className="row-link -mx-2 block px-2 py-2.5">
+                      <span className="block truncate font-semibold">{screening.subject_name}</span>
+                      <span className={`block text-sm ${HEADLINE_TEXT[headline.tone]}`}>{headline.text}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {canReadAudit && (
+          <section className="panel p-5 md:p-6 lg:col-span-6 lg:self-stretch" aria-labelledby="iz-baslik">
+            <SectionHead id="iz-baslik" title="Denetim izi" href="/audit" link="Tamamı" />
+            {audit === null ? (
+              <LoadFailed what="Son etkinlik" />
+            ) : audit.items.length === 0 ? (
+              <p className="text-sm text-muted">Henüz kayıtlı eylem yok.</p>
+            ) : (
+              <ul className="rows">
+                {audit.items.map((event) => (
+                  <li key={event.id} className="flex items-baseline justify-between gap-3 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{ACTION_LABELS[event.action] ?? event.action}</span>
+                      {event.actor_label !== null && <span className="block truncate text-sm text-muted">{event.actor_label}</span>}
+                    </span>
+                    <span className="shrink-0 text-sm text-muted">{formatDateTime(event.occurred_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <section className={`panel p-5 md:p-6 lg:self-stretch ${canReadAudit ? "lg:col-span-3" : "lg:col-span-6"}`} aria-labelledby="ekip-baslik">
+          <h2 id="ekip-baslik" className="section-title mb-3">
+            Ekip
+          </h2>
+          {members === null && <LoadFailed what="Ekip" />}
+          <ul className="rows">
+            {(members ?? []).map((m) => (
+              <li key={m.user_id} className="py-2.5">
+                <span className="block truncate font-semibold">{m.full_name ?? m.email}</span>
+                <span className="block text-sm text-muted">{ROLE_LABELS[m.role as Role] ?? m.role}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className={`panel p-5 md:p-6 lg:self-stretch ${canReadAudit ? "lg:col-span-3" : "lg:col-span-6"}`} aria-labelledby="ayar-baslik">
+          <SectionHead id="ayar-baslik" title="Kurum ayarları" href="/settings" link={canDecide ? "Düzenle" : "Görüntüle"} />
+          <dl className="rows">
+            <div className="py-2.5">
+              <dt className="text-sm text-muted">Eşikler: alt sınır, eleme, acil</dt>
+              <dd className="font-semibold">{settings === null ? "Yüklenemedi" : thresholdSummary(settings)}</dd>
+            </div>
+            <div className="py-2.5">
+              <dt className="text-sm text-muted">Olumsuz haber (beta)</dt>
+              <dd className="font-semibold">
+                {settings === null
+                  ? "Yüklenemedi"
+                  : settings.find((s) => s.key === "adverse_media_beta")?.value?.enabled === true
+                    ? "Açık"
+                    : "Kapalı"}
+              </dd>
+            </div>
+          </dl>
+        </section>
       </div>
+    </div>
+  );
+}
+
+const HEADLINE_TEXT = { danger: "text-danger", warning: "text-warning", success: "text-success", neutral: "text-muted" } as const;
+
+function today(): string {
+  return new Date().toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long", timeZone: "Europe/Istanbul" });
+}
+
+function SectionHead({ id, title, href, link }: { id: string; title: string; href: string; link: string }) {
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-3">
+      <h2 id={id} className="section-title">
+        {title}
+      </h2>
+      <Link href={href} className="link text-sm">
+        {link}
+        <span className="sr-only">: {title}</span>
+      </Link>
     </div>
   );
 }

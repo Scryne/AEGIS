@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -15,24 +16,34 @@ export function LogoutButton() {
       // Oturum cookie'sini yalnız sunucu silebilir: silinmeden "çıkıldı" gibi davranılmaz.
       const res = await fetch("/api/session", { method: "DELETE" });
       if (!res.ok) throw new Error(String(res.status));
-      router.push("/login");
+      const { revoked } = (await res.json()) as { revoked: boolean };
+      router.push(revoked ? "/login?oturum=kapandi" : "/login?oturum=yarim");
       router.refresh();
     } catch {
       setFailed(true);
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="relative shrink-0">
       {failed && (
-        <span role="alert" className="text-xs text-danger">
+        <span
+          role="alert"
+          className="absolute right-0 bottom-full mb-2 w-52 rounded-card bg-danger-soft p-3 text-xs text-danger"
+        >
           Çıkış yapılamadı; yeniden deneyin.
         </span>
       )}
-      <button type="button" onClick={logout} disabled={busy} className="btn-quiet">
-        Çıkış
+      <button
+        type="button"
+        onClick={logout}
+        disabled={busy}
+        aria-label="Çıkış yap"
+        title="Çıkış yap"
+        className="grid size-10 place-items-center rounded-md text-muted transition-colors hover:bg-border hover:text-fg disabled:opacity-50"
+      >
+        <LogOut aria-hidden="true" className="size-[1.125rem]" strokeWidth={1.9} />
       </button>
     </div>
   );

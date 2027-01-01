@@ -85,7 +85,9 @@ the layer the isolation guarantee rests on. Rationale in ADR-0002.
 
 ## Sessions & tenancy (how to touch the DB)
 
-- **API, no tenant** (`get_session`): identity/auth flows only (register, login).
+- **API, no tenant** (`get_session`): identity/auth flows only (register, login). `POST /auth/register`
+  is off by default (`SELF_REGISTRATION_ENABLED`); tenants are opened with `scripts/kiraci_ac.py`.
+- **Logout** revokes the session server-side (`sid` claim, `services/session_revocation.py`).
 - **API, tenant-scoped** (`get_tenant_session`): opens a transaction and calls
   `set_tenant_context` → `SELECT set_config('app.current_tenant', <uuid>, true)`
   (transaction-local, so pooled connections can't leak tenants). Use for all tenant data.

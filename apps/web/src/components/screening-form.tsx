@@ -6,6 +6,7 @@
 // 502 yanıtı da bir SONUÇTUR: kayıt oluşmuştur ve kullanıcı "tarama yapılamadı"
 // uyarısını görmek üzere detay sayfasına yönlendirilir.
 
+import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
@@ -14,6 +15,16 @@ import { CountrySelect } from "@/components/country-select";
 interface RelatedSubject {
   name: string;
   role: "officer" | "ubo" | "shareholder";
+  type: "person" | "company";
+  country: string | null;
+}
+
+/** Yeniden taramada formu dolduran önceki koşu; numara maskeli saklandığı için taşınmaz. */
+export interface ScreeningFormInitial {
+  name: string;
+  type: "company" | "person";
+  country: string | null;
+  related: RelatedSubject[];
 }
 
 const ROLE_OPTIONS: { value: RelatedSubject["role"]; label: string }[] = [
@@ -22,20 +33,20 @@ const ROLE_OPTIONS: { value: RelatedSubject["role"]; label: string }[] = [
   { value: "shareholder", label: "Ortak" },
 ];
 
-export function ScreeningForm() {
+export function ScreeningForm({ initial }: { initial?: ScreeningFormInitial }) {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [subjectType, setSubjectType] = useState<"company" | "person">("company");
+  const [name, setName] = useState(initial?.name ?? "");
+  const [subjectType, setSubjectType] = useState<"company" | "person">(initial?.type ?? "company");
   const [taxNumber, setTaxNumber] = useState("");
-  const [country, setCountry] = useState("tr");
-  const [related, setRelated] = useState<RelatedSubject[]>([]);
+  const [country, setCountry] = useState(initial ? (initial.country ?? "") : "tr");
+  const [related, setRelated] = useState<RelatedSubject[]>(initial?.related ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const nameId = useId();
 
   function addRelated() {
-    setRelated([...related, { name: "", role: "officer" }]);
+    setRelated([...related, { name: "", role: "officer", type: "person", country: null }]);
   }
 
   function updateRelated(index: number, patch: Partial<RelatedSubject>) {
@@ -67,10 +78,10 @@ export function ScreeningForm() {
         .filter((item) => item.name.trim())
         .map((item) => ({
           name: item.name.trim(),
-          subject_type: "person" as const,
+          subject_type: item.type,
           role: item.role,
-          // Uyruğu sorulmadı: Türkiye varsaymak yabancı kaydın skorunu düşürürdü.
-          country: null,
+          // Formda sorulmaz: Türkiye varsaymak yabancı kaydın skorunu düşürürdü.
+          country: item.country,
           identifiers: {},
         })),
     };
@@ -104,7 +115,7 @@ export function ScreeningForm() {
     <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">
+          <span className="mb-1.5 block text-sm font-semibold text-fg">
             {subjectType === "company" ? "Şirket unvanı" : "Ad soyad"}
           </span>
           <input
@@ -117,7 +128,7 @@ export function ScreeningForm() {
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">Tür</span>
+          <span className="mb-1.5 block text-sm font-semibold text-fg">Tür</span>
           <select
             value={subjectType}
             onChange={(e) => setSubjectType(e.target.value as "company" | "person")}
@@ -133,7 +144,7 @@ export function ScreeningForm() {
 
       {subjectType === "company" && (
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">
+          <span className="mb-1.5 block text-sm font-semibold text-fg">
             Vergi numarası (isteğe bağlı)
           </span>
           <input
@@ -149,27 +160,28 @@ export function ScreeningForm() {
       )}
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-muted">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-semibold">
             Birlikte taranacak kişiler (yönetici / gerçek faydalanıcı)
           </span>
           <button
             type="button"
             onClick={addRelated}
-            className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg"
+            className="btn-quiet btn-small shrink-0"
           >
-            + Kişi ekle
+            <Plus aria-hidden="true" className="size-4" />
+            Kişi ekle
           </button>
         </div>
         {related.map((item, index) => (
-          <div key={index} className="flex gap-2">
+          <div key={index} className="grid grid-cols-[minmax(0,1fr)_2.75rem] gap-2 sm:grid-cols-[minmax(0,1fr)_auto_2.75rem]">
             <input
               value={item.name}
               onChange={(e) => updateRelated(index, { name: e.target.value })}
               placeholder="Ad soyad"
               aria-label={`${index + 1}. kişinin adı soyadı`}
               id={`${nameId}-${index}`}
-              className="flex-1 field w-auto"
+              className="field max-sm:col-span-2"
             />
             <select
               aria-label={`${index + 1}. kişinin rolü`}
@@ -177,7 +189,7 @@ export function ScreeningForm() {
               onChange={(e) =>
                 updateRelated(index, { role: e.target.value as RelatedSubject["role"] })
               }
-              className="field w-auto"
+              className="field"
             >
               {ROLE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -188,10 +200,10 @@ export function ScreeningForm() {
             <button
               type="button"
               onClick={() => removeRelated(index)}
-              className="rounded-md border border-border px-2 text-sm text-muted hover:text-danger"
+              className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger"
               aria-label={`${index + 1}. kişiyi kaldır`}
             >
-              ×
+              <X aria-hidden="true" className="size-4" />
             </button>
           </div>
         ))}
@@ -206,7 +218,7 @@ export function ScreeningForm() {
       <button
         type="submit"
         disabled={busy || !name.trim()}
-        className="btn-primary"
+        className="btn-primary w-full"
       >
         {busy ? "Taranıyor…" : "Taramayı başlat"}
       </button>

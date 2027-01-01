@@ -8,6 +8,7 @@
 //
 // İndirme aynı-origin API'den yapılır (`/reports/{id}/content`); depo dışarıya kapalıdır.
 
+import { FileText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -54,29 +55,31 @@ export function DossierExport({ entityId }: { entityId: string }) {
           type="button"
           disabled={busy !== null}
           onClick={() => exportDossier("pdf")}
-          className="btn-quiet"
+          className="btn-glass"
         >
-          {busy === "pdf" ? "Üretiliyor…" : "Dosyayı PDF olarak dışa aktar"}
+          <FileText aria-hidden="true" className="size-4" />
+          {busy === "pdf" ? "Üretiliyor…" : "PDF dosyası"}
         </button>
         <button
           type="button"
           disabled={busy !== null}
           onClick={() => exportDossier("docx")}
-          className="btn-quiet"
+          className="btn-glass"
         >
-          {busy === "docx" ? "Üretiliyor…" : "Word olarak dışa aktar"}
+          <FileText aria-hidden="true" className="size-4" />
+          {busy === "docx" ? "Üretiliyor…" : "Word dosyası"}
         </button>
       </div>
       {ready !== null && (
         <div className="flex items-center gap-3">
-          <p role="status" className="text-sm text-success">
+          <p role="status" className="text-sm text-white">
             Rapor üretildi ve saklandı.
           </p>
           <FileDownload {...reportFile(ready)} />
         </div>
       )}
       {error !== null && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-ember">
           {error}
         </p>
       )}

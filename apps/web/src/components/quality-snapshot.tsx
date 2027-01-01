@@ -29,12 +29,12 @@ export function QualitySnapshotButton() {
             setBusy(false);
           }
         }}
-        className="field w-auto font-medium text-fg disabled:opacity-50"
+        className="btn-glass"
       >
         {busy ? "Kaydediliyor…" : "Ölçümü kayda geçir"}
       </button>
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-sm text-ember">
           {error}
         </p>
       )}

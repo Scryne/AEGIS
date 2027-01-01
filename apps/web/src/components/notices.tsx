@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 
+import { Baslik } from "@/components/baslik";
+
 import type { DatasetFreshness } from "@/lib/screening";
 import { freshnessIssues } from "@/lib/screening";
 
@@ -17,14 +19,11 @@ export function LoadFailed({ what }: { what: string }) {
 /** Şifreli alanı bu anahtarla çözülemeyen kayıt: sunucunun açıklamasıyla, sayfa yerine. */
 export function UnreadableRecord({ message, backHref, backLabel }: { message: string; backHref: string; backLabel: string }) {
   return (
-    <div className="page space-y-4">
-      <Link href={backHref} className="back-link">
-        ← {backLabel}
-      </Link>
-      <div role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-        <h1 className="font-semibold">Kayıt açılamadı</h1>
-        <p className="mt-1">{message}</p>
-      </div>
+    <div className="page">
+      <Baslik geri={{ href: backHref, etiket: backLabel }} baslik="Kayıt açılamadı" />
+      <p role="alert" className="panel bg-danger-soft p-5 text-danger md:p-6">
+        {message}
+      </p>
     </div>
   );
 }
@@ -40,7 +39,7 @@ export function FreshnessNotice({ freshness }: { freshness: DatasetFreshness | n
   const issues = freshnessIssues(freshness);
   if (issues.length === 0) return null;
   return (
-    <div role="status" className="rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+    <div role="status" className="panel bg-warning-soft px-5 py-4 text-sm text-warning md:px-6">
       <strong className="font-semibold">Yaptırım verisi eksik ya da güncel değil.</strong> {issues.join(" ")} Bu
       durumda alınan &ldquo;eşleşme yok&rdquo; sonucu kesin kabul edilmemelidir.
     </div>

@@ -19,6 +19,7 @@ PUBLIC = {
     ("POST", "/api/v1/auth/register"),  # kayıt: kimlik henüz yok (oran sınırlı)
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/refresh"),  # yenileme jetonuyla
+    ("POST", "/api/v1/auth/logout"),  # yenileme jetonuyla; geçersiz jetonda etkisiz 204
     ("POST", "/api/v1/auth/password-reset/request"),
     ("POST", "/api/v1/auth/password-reset/confirm"),
     ("GET", "/api/v1/system/version"),  # sürüm bilgisi, kiracı verisi yok

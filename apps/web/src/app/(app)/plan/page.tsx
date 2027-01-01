@@ -3,6 +3,7 @@
 // Plan elle atanır; ekran yalnız gösterir. Aşım izni olmayan planda kota dolunca yeni tarama
 // reddedilir, bu yüzden "kalan" sayısı ve durum en üstte, sade dille durur.
 
+import { Baslik } from "@/components/baslik";
 import { AdverseMediaBetaToggle } from "@/components/adverse-media-beta-toggle";
 import { LoadFailed } from "@/components/notices";
 import { serverFetch } from "@/lib/server/backend";
@@ -57,7 +58,7 @@ const gun = (iso: string) =>
 
 function Cubuk({ deger, sinir, label }: { deger: number; sinir: number; label: string }) {
   const oran = sinir > 0 ? Math.min(deger / sinir, 1) : 0;
-  const ton = oran >= 1 ? "bg-danger" : oran >= 0.8 ? "bg-warning" : "bg-primary";
+  const ton = oran >= 1 ? "bg-danger" : oran >= 0.8 ? "bg-[#d98a1c]" : "bg-fg";
   return (
     <div
       role="progressbar"
@@ -65,7 +66,7 @@ function Cubuk({ deger, sinir, label }: { deger: number; sinir: number; label: s
       aria-valuemin={0}
       aria-valuemax={sinir}
       aria-valuenow={Math.min(deger, sinir)}
-      className="h-2 w-full overflow-hidden rounded-full bg-border"
+      className="h-2.5 w-full overflow-hidden rounded-full bg-border"
     >
       <div className={`h-full ${ton}`} style={{ width: `${Math.round(oran * 100)}%` }} />
     </div>
@@ -87,8 +88,8 @@ export default async function PlanPage() {
   if (u === null) {
     return (
       <div className="page">
-        <h1 className="page-title">Plan ve kullanım</h1>
-        <p role="alert" className="mt-4 rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+        <Baslik baslik="Plan ve kullanım" />
+        <p role="alert" className="panel bg-danger-soft p-5 text-sm text-danger">
           Kullanım bilgisi yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize
           haber verin.
         </p>
@@ -101,24 +102,21 @@ export default async function PlanPage() {
   const izlemeDolu = u.monitored_entities >= u.plan.monitored_entity_limit;
 
   return (
-    <div className="page space-y-6">
-      <div>
-        <h1 className="page-title">Plan ve kullanım</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted">
-          Kota taranan özne başına sayılır: bir şirket ve iki yöneticisi üç sorgudur. Gece izlemesinin
-          kendi koşuları kotadan düşmez. Dönem {gun(u.period_start)} – {gun(sonGun)} (Türkiye saati).
-        </p>
-      </div>
+    <div className="page">
+      <Baslik
+        baslik="Plan ve kullanım"
+        aciklama={`Kota taranan özne başına sayılır: bir şirket ve iki yöneticisi üç sorgudur. Gece izlemesinin kendi koşuları kotadan düşmez. Dönem ${gun(u.period_start)} – ${gun(sonGun)} (Türkiye saati).`}
+      />
 
       {u.blocked && (
-        <p role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+        <p role="alert" className="panel bg-danger-soft p-5 text-sm text-danger">
           Bu ayın sorgu hakkı doldu; yeni tarama başlatılamıyor. Planınızı yükseltmek için hesap
           yöneticinizle görüşün. Mevcut kayıtlar ve raporlar erişilebilir kalır.
         </p>
       )}
 
       {u.warning === "near" && (
-        <p role="status" className="rounded-card border border-warning bg-warning/10 p-4 text-sm text-fg">
+        <p role="status" className="panel bg-warning-soft p-5 text-sm text-warning">
           Bu ayın sorgu hakkının %80&apos;i kullanıldı ({sayi(u.used_queries)} / {sayi(u.plan.included_queries)}).
           {u.plan.overage_allowed
             ? " Hak dolduktan sonra tarama sürer, aşım ayrıca faturalanır."
@@ -127,33 +125,34 @@ export default async function PlanPage() {
       )}
 
       {u.warning === "overage" && !u.blocked && (
-        <p role="status" className="rounded-card border border-warning bg-warning/10 p-4 text-sm text-fg">
+        <p role="status" className="panel bg-warning-soft p-5 text-sm text-warning">
           Dahil sorgu hakkı doldu; tarama sürüyor. Bu ay {sayi(u.overage_queries)} sorgu ayrıca faturalanacak.
         </p>
       )}
 
-      <section className="panel p-5">
+      <section className="panel p-5 md:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-medium text-fg">{u.plan.name} planı</h2>
-          <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted">
+          <h2 className="section-title">{u.plan.name} planı</h2>
+          <span className="chip chip-neutral">
             {u.plan.overage_allowed ? "Aşım ayrıca faturalanır" : "Kota dolunca tarama durur"}
           </span>
         </div>
 
-        <div className="mt-5 space-y-2">
+        <div className="mt-5 grid gap-x-10 gap-y-8 lg:grid-cols-2">
+        <div className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span className="text-fg">Tarama sorgusu</span>
-            <span className="font-mono text-fg">
-              {sayi(u.used_queries)} <span className="text-muted">/ {sayi(u.plan.included_queries)}</span>
+            <span className="font-semibold">Tarama sorgusu</span>
+            <span className="display text-2xl">
+              {sayi(u.used_queries)} <span className="text-base font-normal tracking-normal text-muted">/ {sayi(u.plan.included_queries)}</span>
             </span>
           </div>
           <Cubuk deger={u.used_queries} sinir={u.plan.included_queries} label="Tarama sorgusu kullanımı" />
-          <p className="text-xs text-muted">
+          <p className="text-sm text-muted">
             {u.overage_queries > 0
               ? `Dahil kota ${sayi(u.overage_queries)} sorgu aşıldı.`
               : `Bu ay ${sayi(u.remaining_queries)} sorgu kaldı.`}
           </p>
-          <dl className="grid grid-cols-3 gap-3 pt-2 text-xs">
+          <dl className="grid grid-cols-3 gap-3 pt-2 text-sm">
             {(
               [
                 ["Ekrandan", u.breakdown.queries_screen],
@@ -163,18 +162,18 @@ export default async function PlanPage() {
             ).map(([k, v]) => (
               <div key={k}>
                 <dt className="text-muted">{k}</dt>
-                <dd className="font-mono text-fg tabular-nums">{sayi(v)}</dd>
+                <dd className="font-semibold">{sayi(v)}</dd>
               </div>
             ))}
           </dl>
         </div>
 
-        <div className="mt-6 space-y-2">
+        <div className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span className="text-fg">İzlenen varlık</span>
-            <span className="font-mono text-fg">
+            <span className="font-semibold">İzlenen varlık</span>
+            <span className="display text-2xl">
               {sayi(u.monitored_entities)}{" "}
-              <span className="text-muted">/ {sayi(u.plan.monitored_entity_limit)}</span>
+              <span className="text-base font-normal tracking-normal text-muted">/ {sayi(u.plan.monitored_entity_limit)}</span>
             </span>
           </div>
           <Cubuk
@@ -182,20 +181,21 @@ export default async function PlanPage() {
             sinir={u.plan.monitored_entity_limit}
             label="İzleme kapasitesi kullanımı"
           />
-          <p className="text-xs text-muted">
+          <p className="text-sm text-muted">
             {izlemeDolu
               ? "İzleme kapasitesi dolu. Yeni varlık eklemek için önce birini izlemeden çıkarın."
               : "Varlıkları izlemeye varlık sayfasından alırsınız."}
           </p>
         </div>
+        </div>
       </section>
 
       {canStatements && (
-        <section aria-labelledby="donem-baslik" className="panel p-5">
-          <h2 id="donem-baslik" className="text-base font-medium text-fg">
+        <section aria-labelledby="donem-baslik" className="panel p-5 md:p-6">
+          <h2 id="donem-baslik" className="section-title">
             Kapanmış dönemler
           </h2>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-sm text-muted">
             Her ayın kullanımı ay bitince dondurulur ve sonradan değişmez. Tutar ve tahsilat sözleşmenizdedir.
           </p>
           {statements === null ? (
@@ -205,29 +205,29 @@ export default async function PlanPage() {
           ) : statements.length === 0 ? (
             <p className="mt-3 text-sm text-muted">Henüz kapanmış dönem yok.</p>
           ) : (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[30rem] text-left text-sm">
-                <thead className="text-xs text-muted">
+            <div tabIndex={0} role="region" aria-label="Kapanmış dönemler çizelgesi" className="mt-3 overflow-x-auto">
+              <table className="data-table min-w-[30rem]">
+                <thead>
                   <tr>
-                    <th className="py-1 font-medium">Dönem</th>
-                    <th className="py-1 font-medium">Plan</th>
-                    <th className="py-1 text-right font-medium">Sorgu</th>
-                    <th className="py-1 text-right font-medium">Aşım</th>
-                    <th className="py-1 text-right font-medium">İzlenen</th>
+                    <th scope="col">Dönem</th>
+                    <th scope="col">Plan</th>
+                    <th scope="col" className="text-right">Sorgu</th>
+                    <th scope="col" className="text-right">Aşım</th>
+                    <th scope="col" className="text-right">İzlenen</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border font-mono text-xs tabular-nums">
+                <tbody>
                   {statements.map((st) => (
                     <tr key={st.period_start}>
-                      <td className="py-1.5 font-sans text-fg">{ay(st.period_start)}</td>
-                      <td className="py-1.5 font-sans text-muted">{st.plan_code}</td>
-                      <td className="py-1.5 text-right">
+                      <td>{ay(st.period_start)}</td>
+                      <td className="text-muted">{st.plan_code}</td>
+                      <td className="text-right">
                         {sayi(st.used_queries)} / {sayi(st.included_queries)}
                       </td>
                       <td className={`py-1.5 text-right ${st.overage_queries > 0 ? "text-danger" : ""}`}>
                         {sayi(st.overage_queries)}
                       </td>
-                      <td className="py-1.5 text-right">{sayi(st.monitored_entities)}</td>
+                      <td className="text-right">{sayi(st.monitored_entities)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -238,7 +238,7 @@ export default async function PlanPage() {
       )}
 
       {user.role === "owner" && (
-        <section aria-label="Beta özellikler" className="panel p-5">
+        <section aria-label="Beta özellikler" className="panel p-5 md:p-6">
           {beta === null ? <LoadFailed what="Beta durumu" /> : <AdverseMediaBetaToggle enabled={beta} />}
         </section>
       )}

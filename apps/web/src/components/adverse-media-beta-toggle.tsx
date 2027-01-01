@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Anahtar } from "@/components/anahtar";
 import { apiError } from "@/lib/api-error";
 
 export function AdverseMediaBetaToggle({ enabled }: { enabled: boolean }) {
@@ -36,10 +37,13 @@ export function AdverseMediaBetaToggle({ enabled }: { enabled: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p className="text-sm font-medium text-fg">Olumsuz haber taraması (beta)</p>
-        <p className="max-w-prose text-xs text-muted">
+        <p className="font-semibold">Olumsuz haber taraması (beta)</p>
+        <p className="max-w-prose text-sm text-muted">
           Varlık sayfasında Türkçe haber başlıklarını adla arar. Sonuçlar risk puanına girmez; her
           aday için ilgili/ilgisiz kararını ekibiniz verir.
+        </p>
+        <p className="mt-2 max-w-prose rounded-card bg-warning-soft p-3.5 text-sm text-warning">
+          Aramada kişi ve şirket adları Google News&apos;e gönderilir. {enabled ? "Kapatırsanız yeni arama yapılmaz, bulunan adaylar kalır." : "Açmadan önce kurumunuzun veri aktarım kurallarına uyduğundan emin olun."}
         </p>
         {error && (
           <p role="alert" className="text-xs text-danger">
@@ -47,29 +51,7 @@ export function AdverseMediaBetaToggle({ enabled }: { enabled: boolean }) {
           </p>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2.5">
-      <span className="text-sm text-muted" aria-hidden="true">
-        {enabled ? "Açık" : "Kapalı"}
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={enabled}
-        aria-label="Olumsuz haber betası"
-        onClick={toggle}
-        disabled={busy}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors disabled:opacity-60 ${
-          enabled ? "border-primary bg-primary" : "border-border-strong bg-subtle"
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full border border-border bg-surface shadow-sm transition-transform ${
-            enabled ? "translate-x-[20px]" : "translate-x-0"
-          }`}
-        />
-      </button>
-      </div>
+      <Anahtar on={enabled} label="Olumsuz haber betası" busy={busy} onToggle={toggle} />
     </div>
   );
 }

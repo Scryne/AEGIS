@@ -3,6 +3,7 @@
 // Her alarm hangi kaydın neden değiştiğini düz Türkçe söyler ve iki koşuya (önceki/yeni)
 // bağlanır. Görülen alarm silinmez, gerekçesiyle "görüldü" olur.
 
+import { Baslik } from "@/components/baslik";
 import { MonitoringPreferences, type NotificationPrefs } from "@/components/monitoring-preferences";
 import Link from "next/link";
 
@@ -67,15 +68,15 @@ const KIND_LABELS: Record<AlertItem["kind"], string> = {
 };
 
 const SEVERITY_TONE: Record<Alert["severity"], string> = {
-  critical: "border-danger/40 bg-danger-soft text-danger",
-  high: "border-warning/40 bg-warning-soft text-warning",
-  info: "border-border text-muted",
+  critical: "chip-danger",
+  high: "chip-warning",
+  info: "chip-neutral",
 };
 
 const KIND_TONE: Record<AlertItem["kind"], string> = {
-  new_match: "border-danger/40 bg-danger-soft text-danger",
-  removed_confirmed: "border-warning/40 bg-warning-soft text-warning",
-  topics_changed: "border-warning/40 bg-warning-soft text-warning",
+  new_match: "chip-danger",
+  removed_confirmed: "chip-warning",
+  topics_changed: "chip-warning",
 };
 
 export default async function MonitoringPage({
@@ -109,22 +110,21 @@ export default async function MonitoringPage({
   const current = status || "all";
 
   return (
-    <div className="page space-y-6">
-      <div>
-        <h1 className="page-title">İzleme</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted">
-          İzlemeye alınan varlıklar her gece yaptırım verisi güncellendikten sonra yeniden taranır.
-          Önceki koşuya göre yeni bir eşleşme, onaylı bir eşleşmenin listeden çıkması ya da liste
-          kaydının değişmesi burada alarm olarak görünür. Her alarmda risk puanı yeniden kayda geçer;
-          kritik ve yüksek dereceli alarm bir vaka açar (yaptırımda EDD listesiyle). İzlemeyi varlık
-          sayfasından açarsınız.
-        </p>
-      </div>
+    <div className="page">
+      <Baslik
+        baslik="İzleme"
+        aciklama="İzlemeye alınan varlıklar her gece yaptırım verisi güncellendikten sonra yeniden taranır. Önceki koşuya göre yeni bir eşleşme, onaylı bir eşleşmenin listeden çıkması ya da liste kaydının değişmesi burada alarm olarak görünür. Her alarmda risk puanı yeniden kayda geçer; kritik ve yüksek dereceli alarm bir vaka açar (yaptırımda EDD listesiyle). İzlemeyi varlık sayfasından açarsınız."
+        sayilar={[
+          { deger: data ? data.open_count.toLocaleString("tr-TR") : "—", etiket: "açık alarm", href: "/monitoring?status=open" },
+          { deger: lastRun ? lastRun.checked.toLocaleString("tr-TR") : "—", etiket: "son koşuda taranan" },
+          { deger: lastRun ? lastRun.failed.toLocaleString("tr-TR") : "—", etiket: "son koşuda taranamayan" },
+        ]}
+      />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,5fr)_minmax(0,2fr)]">
-      <div className="min-w-0 space-y-6">
+      <div className="deck">
+      <div className="min-w-0 space-y-3 lg:col-span-8">
       {lastRun && lastRun.failed > 0 && (
-        <div role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+        <div role="alert" className="panel bg-danger-soft p-5 text-sm text-danger">
           <strong className="font-semibold">{lastRun.failed} varlık son koşuda taranamadı.</strong>{" "}
           Bu varlıklar için sonuç YOK, temiz değil. Sonraki koşu yeniden dener.
           <ul className="mt-2 space-y-0.5">
@@ -142,15 +142,13 @@ export default async function MonitoringPage({
           </ul>
         </div>
       )}
-      <nav aria-label="Alarm durumu" className="flex gap-1">
+      <nav aria-label="Alarm durumu" className="tabs px-1">
         {tabs.map((tab) => (
           <Link
             key={tab.key}
             href={`/monitoring?status=${tab.key}`}
             aria-current={current === tab.key ? "page" : undefined}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              current === tab.key ? "bg-surface font-medium text-primary shadow-sm" : "text-muted hover:text-fg"
-            }`}
+            className="tab"
           >
             {tab.label}
           </Link>
@@ -158,48 +156,48 @@ export default async function MonitoringPage({
       </nav>
 
       {data === null ? (
-        <p role="alert" className="rounded-card border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+        <p role="alert" className="panel bg-danger-soft p-5 text-sm text-danger">
           Alarmlar yüklenemedi. Sayfayı yenileyin; sorun sürerse sistem yöneticinize haber verin.
         </p>
       ) : data.items.length === 0 ? (
-        <div className="panel p-8 text-center">
-          <p className="text-sm font-medium text-fg">
+        <div className="panel p-5 md:p-6">
+          <p className="font-semibold">
             {current === "open" ? "Açık alarm yok." : "Bu görünümde alarm yok."}
           </p>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-sm text-muted">
             Gece koşusu önemli bir fark bulduğunda alarm burada belirir.
           </p>
         </div>
       ) : (
         <ul className="space-y-3">
           {data.items.map((alert) => (
-            <li key={alert.id} className="space-y-3 panel p-5">
+            <li key={alert.id} className="space-y-3 panel p-5 md:p-6">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${SEVERITY_TONE[alert.severity]}`}>
+                  <span className={`chip ${SEVERITY_TONE[alert.severity]}`}>
                     {alert.severity_label}
                   </span>
-                  <Link href={`/entities/${alert.entity_id}`} className="text-base font-medium text-fg underline">
+                  <Link href={`/entities/${alert.entity_id}`} className="section-title hover:underline">
                     {alert.entity_name ?? "(silinmiş kayıt)"}
                   </Link>
                 </div>
-                <span className="text-xs text-muted">{formatTimestamp(alert.created_at)}</span>
+                <span className="text-sm text-muted">{formatTimestamp(alert.created_at)}</span>
               </div>
               <ul className="space-y-2">
                 {alert.items.map((item) => (
                   <li key={`${item.kind}-${item.external_id}`} className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
-                    <span className={`w-fit shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${KIND_TONE[item.kind]}`}>
+                    <span className={`w-fit chip shrink-0 ${KIND_TONE[item.kind]}`}>
                       {KIND_LABELS[item.kind]}
                     </span>
                     <div className="min-w-0 text-sm">
-                      <span className="text-fg">{item.caption}</span>{" "}
-                      <span className="text-xs text-muted">· {item.subject_name} · {item.detail}</span>
+                      <span className="font-semibold">{item.caption}</span>{" "}
+                      <span className="text-sm text-muted">· {item.subject_name} · {item.detail}</span>
                     </div>
                   </li>
                 ))}
               </ul>
               {alert.reassessment && (
-                <p className="text-xs text-muted">
+                <p className="text-sm text-muted">
                   Risk puanı:{" "}
                   <span className="font-mono text-fg tabular-nums">
                     {alert.reassessment.score_before ?? "—"} → {alert.reassessment.score_after}
@@ -210,13 +208,13 @@ export default async function MonitoringPage({
                       " (onaylanmamış eşleşme puanı değiştirmez; karar vakada verilir)"}
                 </p>
               )}
-              <div className="flex flex-wrap gap-3 text-xs">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
                 {alert.case_id && (
-                  <Link href={`/cases/${alert.case_id}`} className="font-medium text-primary underline">
+                  <Link href={`/cases/${alert.case_id}`} className="font-medium link">
                     Vakayı aç
                   </Link>
                 )}
-                <Link href={`/screenings/${alert.screening_id}`} className="text-primary underline">
+                <Link href={`/screenings/${alert.screening_id}`} className="link">
                   Yeni koşuyu aç
                 </Link>
                 {alert.previous_screening_id && (
@@ -226,7 +224,7 @@ export default async function MonitoringPage({
                 )}
               </div>
               {alert.status === "acknowledged" ? (
-                <p className="text-xs text-muted">
+                <p className="text-sm text-muted">
                   Görüldü · {formatTimestamp(alert.acknowledged_at)} ·{" "}
                   {alert.acknowledge_note}
                 </p>
@@ -247,34 +245,34 @@ export default async function MonitoringPage({
         />
       )}
       </div>
-      <aside className="min-w-0 space-y-6">
-        <section className="panel p-5">
-          <h2 className="eyebrow mb-3">Son koşu</h2>
+      <aside aria-label="Son koşu ve bildirimler" className="min-w-0 space-y-3 lg:col-span-4">
+        <section className="panel p-5 md:p-6">
+          <h2 className="section-title mb-3">Son koşu</h2>
           {runs === null ? (
             <LoadFailed what="Son koşu" />
           ) : lastRun ? (
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div className="col-span-2">
-                <dt className="text-xs text-muted">Zaman</dt>
-                <dd className="font-mono text-fg">
+                <dt className="text-sm text-muted">Zaman</dt>
+                <dd className="font-semibold">
                   {formatDateTime(lastRun.started_at)}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-muted">Taranan</dt>
-                <dd className="font-mono text-fg">{lastRun.checked}</dd>
+                <dt className="text-sm text-muted">Taranan</dt>
+                <dd className="font-semibold">{lastRun.checked}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted">Alarm</dt>
-                <dd className="font-mono text-fg">{lastRun.alerts}</dd>
+                <dt className="text-sm text-muted">Alarm</dt>
+                <dd className="font-semibold">{lastRun.alerts}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted">Taranamayan</dt>
-                <dd className={`font-mono ${lastRun.failed > 0 ? "text-danger" : "text-fg"}`}>{lastRun.failed}</dd>
+                <dt className="text-sm text-muted">Taranamayan</dt>
+                <dd className={`font-semibold ${lastRun.failed > 0 ? "text-danger" : "text-fg"}`}>{lastRun.failed}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted">Süre</dt>
-                <dd className="font-mono text-fg">{(lastRun.duration_ms / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn</dd>
+                <dt className="text-sm text-muted">Süre</dt>
+                <dd className="font-semibold">{(lastRun.duration_ms / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn</dd>
               </div>
             </dl>
           ) : (
@@ -284,8 +282,8 @@ export default async function MonitoringPage({
         {prefs !== null ? (
           <MonitoringPreferences initial={prefs} canEdit={canEditPrefs} />
         ) : (
-          <section className="panel p-5">
-            <h2 className="eyebrow mb-3">E-posta bildirimi</h2>
+          <section className="panel p-5 md:p-6">
+            <h2 className="section-title mb-3">E-posta bildirimi</h2>
             <LoadFailed what="Bildirim tercihleri" />
           </section>
         )}

@@ -1,8 +1,11 @@
 // Küçük metin yardımcıları (Türkçe kurallarıyla).
 
-/** Ad soyaddan ya da e-postadan en çok iki baş harf. */
+/** Şirket türü ekleri; baş harfe girerse bütün anonim şirketler "Ş" ile biter. */
+const COMPANY_SUFFIX = /(?:\s+(?:a\.?\s?ş\.?|ltd\.?|şti\.?|limited|anonim|şirketi))+$/i;
+
+/** Ad soyaddan, unvandan ya da e-postadan en çok iki baş harf. */
 export function initials(name: string): string {
-  const words = name.split("@")[0].split(/[\s._-]+/).filter(Boolean);
+  const words = name.split("@")[0].replace(COMPANY_SUFFIX, "").split(/[\s._-]+/).filter(Boolean);
   const picked = words.length > 1 ? [words[0], words[words.length - 1]] : words;
   return picked.map((w) => [...w][0].toLocaleUpperCase("tr-TR")).join("") || "?";
 }

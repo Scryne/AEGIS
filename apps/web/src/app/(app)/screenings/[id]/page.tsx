@@ -352,7 +352,7 @@ export default async function ScreeningDetailPage({
       {selected && (
         <GerekceProvider key={selected.id}>
           <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[14.75rem_minmax(0,1fr)_18rem]">
-            <aside className="panel p-4 lg:col-span-2 xl:col-span-1">
+            <aside aria-label="Adaylar" className="panel p-4 lg:col-span-2 xl:col-span-1">
               <h2 className="mb-2 px-1.5 font-semibold">
                 {screening.summary.total} aday{" "}
                 <span className="block text-sm font-normal text-muted">

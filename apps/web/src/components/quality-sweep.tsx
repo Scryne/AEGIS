@@ -35,7 +35,7 @@ export function QualitySweep({ rows }: { rows: SweepRow[] }) {
           <span aria-hidden="true" className="inline-block h-3 w-0.5 bg-fg" /> Mevcut eşik
         </span>
       </div>
-      <div className="overflow-x-auto">
+      <div tabIndex={0} role="region" aria-label="Eşik grafiği" className="overflow-x-auto">
       <svg
         viewBox={`0 0 ${w} ${h}`}
         role="img"

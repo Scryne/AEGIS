@@ -58,7 +58,7 @@ export function Baslik({
               {geri.etiket}
             </Link>
           )}
-          {ust && <p className="mb-1.5 text-sm text-night-muted">{ust}</p>}
+          {ust && <p className="mb-1.5 text-sm text-night-muted [overflow-wrap:anywhere]">{ust}</p>}
           <h1
             className={`display leading-[1.06] ${buyuk ? "max-w-[22ch] text-[2rem] md:text-[2.75rem]" : "max-w-[32ch] text-[1.75rem] md:text-[2.125rem]"} ${kir ? "[overflow-wrap:anywhere]" : "break-words"}`}
           >
@@ -77,25 +77,19 @@ export function Baslik({
       {sayilar && sayilar.length > 0 && (
         <dl className={`grid grid-cols-2 gap-px border-t border-white/15 bg-white/15 ${SUTUN[sayilar.length] ?? "lg:grid-cols-4"}`}>
           {sayilar.map((s, i) => {
-            const ic = (
-              <>
-                <dd className="display order-first text-[1.75rem] leading-tight md:text-[2.125rem]">{s.deger}</dd>
-                <dt className="text-sm text-night-muted">{s.etiket}</dt>
-              </>
-            );
             const sinif = `relative flex flex-col bg-night/85 px-5 py-3.5 md:px-7 ${i === sayilar.length - 1 && sayilar.length % 2 === 1 ? "max-lg:col-span-2" : ""}`;
-            return s.href ? (
-              <div key={i} className={`${sinif} transition-colors hover:bg-night/50`}>
-                {ic}
-                <Link href={s.href} className="absolute inset-0 -outline-offset-4">
-                  <span className="sr-only">
-                    {s.etiket}: {s.deger}, aç
-                  </span>
-                </Link>
-              </div>
-            ) : (
-              <div key={i} className={sinif}>
-                {ic}
+            return (
+              <div key={i} className={`${sinif} ${s.href ? "transition-colors hover:bg-night/50" : ""}`}>
+                <dt className="text-sm text-night-muted">
+                  {s.href ? (
+                    <Link href={s.href} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-4 focus-visible:after:outline-ember">
+                      {s.etiket}
+                    </Link>
+                  ) : (
+                    s.etiket
+                  )}
+                </dt>
+                <dd className="display order-first text-[1.75rem] leading-tight md:text-[2.125rem]">{s.deger}</dd>
               </div>
             );
           })}

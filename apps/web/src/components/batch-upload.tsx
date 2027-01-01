@@ -191,7 +191,7 @@ export function BatchUpload() {
             ))}
           </dl>
 
-          <div className="relative overflow-x-auto rounded-card border border-border">
+          <div tabIndex={0} role="region" aria-label="Dosya önizlemesi" className="relative overflow-x-auto rounded-card border border-border">
             <table className="data-table min-w-[36rem]">
               <caption className="sr-only">İlk 20 satırın önizlemesi</caption>
               <thead>

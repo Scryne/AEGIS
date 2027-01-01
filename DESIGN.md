@@ -1,98 +1,190 @@
 ---
 version: alpha
 name: AEGIS
-description: MASAK kapsamındaki yükümlüler için KYB / kurumsal due diligence çalışma alanı — denetim dosyası kimliği; kâğıt zemin, mürekkep gezinme, pirinç mühür, kanıt odaklı.
+description: MASAK kapsamındaki yükümlüler için KYB çalışma alanı. Açık zemin, beyaz yuvarlak kartlar, koyu sayfa başlığı ve "sıra sizde" diyen tek turuncu; bilinmeyen her şey taralı.
 colors:
-  bg: "oklch(0.973 0.006 85)"
-  surface: "oklch(0.997 0.002 85)"
-  subtle: "oklch(0.955 0.007 85)"
-  border: "oklch(0.897 0.009 85)"
-  border-strong: "oklch(0.8 0.012 85)"
-  fg: "oklch(0.245 0.03 255)"
-  muted: "oklch(0.47 0.02 255)"
-  primary: "oklch(0.42 0.1 240)"
-  primary-fg: "oklch(0.985 0.003 85)"
-  danger: "oklch(0.49 0.18 27)"
-  warning: "oklch(0.5 0.11 70)"
-  success: "oklch(0.46 0.11 155)"
-  seal: "oklch(0.7 0.11 80)"
-  ink: "oklch(0.235 0.035 258)"
-  ink-fg: "oklch(0.95 0.006 85)"
-  ink-muted: "oklch(0.76 0.018 258)"
+  bg: "#efeeec"
+  surface: "#ffffff"
+  subtle: "#f7f5f3"
+  border: "#e4e1dc"
+  border-strong: "#c6c0b7"
+  fg: "#16130f"
+  muted: "#635d55"
+  primary: "#b93305"
+  accent: "#e8480c"
+  action: "#cf3c05"
+  action-hover: "#b23303"
+  on-action: "#ffffff"
+  danger: "#b0201a"
+  danger-soft: "#fbe6e3"
+  warning: "#855300"
+  warning-soft: "#fdeecf"
+  success: "#1f6b48"
+  success-soft: "#e2f1e9"
+  night: "#14110e"
+  night-raised: "#1d1915"
+  night-muted: "#cfc9c1"
+  ember: "#ff9a6b"
 typography:
-  sans:
-    fontFamily: Public Sans
-  mono:
-    fontFamily: JetBrains Mono
+  display-lg:
+    fontFamily: Bricolage Grotesque
+    fontSize: 2.75rem
+    fontWeight: 600
+    lineHeight: 1.06
+    letterSpacing: -0.03em
+  display:
+    fontFamily: Bricolage Grotesque
+    fontSize: 2.125rem
+    fontWeight: 600
+    lineHeight: 1.06
+    letterSpacing: -0.03em
+  section:
+    fontFamily: Bricolage Grotesque
+    fontSize: 1.25rem
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: -0.025em
+  body:
+    fontFamily: Hanken Grotesk
+    fontSize: 0.9375rem
+    fontWeight: 400
+    lineHeight: 1.5
+  small:
+    fontFamily: Hanken Grotesk
+    fontSize: 0.8125rem
+    fontWeight: 400
+    lineHeight: 1.45
 rounded:
-  card: 0.5rem
+  md: 0.75rem
+  card: 1rem
+  panel: 1.5rem
+  full: 999px
+spacing:
+  gap: 0.75rem
+  panel: 1.25rem
+  panel-wide: 1.5rem
 components:
+  sayfa-basligi:
+    backgroundColor: "{colors.night}"
+    textColor: "{colors.surface}"
+    typography: "{typography.display}"
+    rounded: "{rounded.panel}"
+  sayfa-basligi-yardimci:
+    backgroundColor: "{colors.night-raised}"
+    textColor: "{colors.night-muted}"
+  koyu-zeminde-vurgu:
+    backgroundColor: "{colors.night}"
+    textColor: "{colors.ember}"
   kart:
     backgroundColor: "{colors.surface}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.panel}"
+    padding: "{spacing.panel}"
+  ic-kutu:
+    backgroundColor: "{colors.subtle}"
+    textColor: "{colors.muted}"
     rounded: "{rounded.card}"
-  birincil-buton:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.primary-fg}"
-  mühür-eylemi:
-    backgroundColor: "{colors.seal}"
-    textColor: "{colors.ink}"
+  sayfa:
+    backgroundColor: "{colors.bg}"
+    textColor: "{colors.fg}"
+    typography: "{typography.body}"
+  dugme-ana:
+    backgroundColor: "{colors.action}"
+    textColor: "{colors.on-action}"
+    rounded: "{rounded.full}"
+  dugme-ana-hover:
+    backgroundColor: "{colors.action-hover}"
+    textColor: "{colors.on-action}"
+  dugme-sakin:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.full}"
+  baglanti:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.primary}"
+  etiket-tehlike:
+    backgroundColor: "{colors.danger-soft}"
+    textColor: "{colors.danger}"
+  etiket-uyari:
+    backgroundColor: "{colors.warning-soft}"
+    textColor: "{colors.warning}"
+  etiket-olumlu:
+    backgroundColor: "{colors.success-soft}"
+    textColor: "{colors.success}"
+  ayirac:
+    backgroundColor: "{colors.border}"
+  alan-cizgisi:
+    backgroundColor: "{colors.border-strong}"
+  odak-halkasi:
+    backgroundColor: "{colors.accent}"
 ---
 
 ## Overview
 
-AEGIS, MASAK kapsamındaki yükümlülerin müşteri şirketleri hakkında kimlik doğrulama, yaptırım/PEP
-taraması ve denetime dayanıklı dosya hazırlamasını sağlayan çok kiracılı bir KYB aracıdır.
-Uyum kararını **belgeler ve destekler, kendisi vermez**. Arayüzün işi, analistin bir karara
-kanıtıyla birlikte hızla varmasıdır: sakin, açık tema bir çalışma alanı; dikkat yalnız risk
-durumuna çekilir.
+AEGIS, MASAK yükümlülerinin müşteri şirketlerini tanımasını, yaptırım ve PEP listelerine karşı
+taramasını ve denetime dayanan bir dosya hazırlamasını sağlar. Kararı **belgeler ve destekler, kendisi
+vermez**. Kullanıcı uyum görevlisi ve analisttir: gün içinde aynı ekranlara defalarca döner, her
+seferinde "benden ne bekleniyor, neye dayanıyor" diye sorar.
+
+Yön 2027-01-02'de Scryne'la gerçek prototiplerden seçildi: bir vitrin kadar büyük ve sakin sayfa
+başlıkları, solda sabit sayfa menüsü. Kategorideki araçların mavi-gri tablo yığınından iki şeyle ayrılır:
+
+- **Koyu başlık, açık iş.** Her sayfa siyah bir başlıkla açılır; durumu tek cümlede söyler ve gerekiyorsa
+  tek eylemi verir. Altındaki beyaz kartlar işin kendisidir.
+- **Taralı doku = bilinmiyor.** Sonuç vermeyen tarama, listede bulunmayan bilgi, ölçülemeyen gün boş
+  ya da yeşil görünmez; taranmış alanla çizilir ve yanında yazıyla söylenir. Ürünün imzası budur.
 
 ## Colors
 
-- Marka ve tema değerleri yalnız CSS değişkeni olarak (`@theme`) tanımlanır; bileşen kodunda
-  renk değeri yazılmaz. Beyaz etiket (kiracıya özel tema, alan adı) bu fazın dışındadır.
-- Kimlik "denetim dosyası"dır: sıcak kâğıt zemin (`bg`), mürekkep gezinme ve günün durumu bandı
-  (`ink`), mühür vurgusu (`seal`). `seal` yalnız mürekkep üstünde kullanılır: aktif gezinme
-  çizgisi, marka işareti, bant içindeki tek eylem. Kâğıt üstünde eylem rengi `primary`'dir.
-- `primary` yalnız eylem içindir (birincil buton, bağlantı).
-- Risk tonu üç semantik renkle anlatılır: `danger` (onaylanmış eşleşme, acil inceleme, tarama
-  yapılamadı), `warning` (inceleme bekleyen, bayat yaptırım verisi), `success` (eşik üstü
-  eşleşme yok). Ton her zaman bir metinle birlikte verilir; renk tek başına anlam taşımaz.
+- Değerler yalnız `apps/web/src/app/globals.css` içindeki `@theme` bloğunda durur; sayfa kodu token
+  adını kullanır. Tek istisna grafik ara tonlarıdır.
+- Turuncu **sıra sizde** demektir. `action` ana düğme, `primary` bağlantı ve küçük metin, `accent` işaret
+  ve odak halkası, `ember` koyu zemindeki karşılığıdır. Bir kartta birden çok turuncu düğme olmaz.
+- Risk tonları (`danger`, `warning`, `success`) yalnız veriye aittir ve her zaman bir sözcükle gelir.
+  `danger`, `accent` ile yan yana iki ayrı anlam taşıyacaksa araya metin ya da biçim farkı konur.
+- `success` yalnız tamamlanmış ve eşleşmesiz bir sonucu anlatır; eksik koşu hiçbir zaman yeşil olmaz.
 
 ## Typography
 
-- Arayüz Public Sans ile yazılır (latin-ext, Türkçe karakter için şart). Kimlik numaraları,
-  skorlar, sürümler, özet (hash), tarihler ve normalize edilmiş adlar JetBrains Mono ile
-  yazılır: denetçinin karakter karakter karşılaştıracağı her değer eş aralıklıdır.
+- Başlık ve büyük sayı Bricolage Grotesque, geri kalan her şey Hanken Grotesk (latin-ext).
+- Rakamlar her yerde eş genişliktedir (`tabular-nums`); kimlik, özet ve sürüm ayrı bir yazı tipi istemez.
+- Başlık cümle biçimindedir ve sayfanın durumunu söyler: "Üç eşleşme kararınızı bekliyor".
+- En küçük metin 13 px'tir. Etiketler büyük harfe çevrilmez, harf arası açılmaz.
 
 ## Layout
 
-- Kabuk: solda sabit mürekkep gezinme (Çalışma, Bildirim ve denetim, Hesap grupları), üstte
-  kullanıcı ve rol. Dar ekranda gezinme çekmeceye taşınır; yatay şerit kullanılmaz, sayfa hiçbir
-  genişlikte yatay kaymaz.
-- İçerik `.page` genişliğindedir (76rem). Form + liste ekranları genişte iki sütundur.
-- Panel günün tek cümlesiyle açılır (en acil konu + tek eylem); sayaçlar ve kuyruklar sonra gelir.
-- Bir ekran, önce **sonucu** (risk başlığı), sonra **gerekçeyi** (adaylar, eşleşme nedenleri,
-  kaynak), en son **eylemi** gösterir.
+- Geniş ekranda 15,25rem'lik sabit menü solda, içerik sağda en çok 97rem. Menü üç gruptur: Çalışma,
+  Bildirim ve denetim, Hesap; bekleyen iş sayısı ilgili satırda durur.
+- 1024 px altında menü çekmeceye girer; bütün kartlar tek sütuna iner, sayfa yatay kaymaz. Geniş çizelge
+  kendi kartının içinde kayar ve klavyeyle odaklanır.
+- İçerik on iki sütunlu ızgaradır (`.deck`). Sol 7–8 sütun işi, sağ 4–5 sütun durumu ve geçmişi taşır.
+- Sıra sabittir: **sonuç**, **gerekçe ve kaynak**, **eylem**.
 
 ## Shapes
 
-- Paneller ve kartlar tek bir köşe yarıçapı (`card`) kullanır.
+- Kart `panel`, kartın içindeki kutu `card`, form alanı `md`, düğme ve etiket tam yuvarlaktır.
+- Kartlarda gölge ve çerçeve yoktur; ayrımı zemin farkı yapar. Kart içine kart konmaz, satırlar ince
+  çizgiyle ayrılır (`.rows`).
 
 ## Components
 
-- **Kanıt rayı** (`.rail`): kuyruk satırı ve sayaçta sol kenardaki 3 px çizgi risk tonunu taşır.
-  Ürünün ayırt edici öğesidir; süs için kullanılmaz, tonu olmayan yerde nötr kalır.
-- Risk başlığı her tarama ve varlık ekranının tepesindedir ve tek cümledir. Tarama motora
-  ulaşamadıysa başlık "sonuç YOK (temiz değil)" der; başarısız tarama hiçbir zaman temiz
-  görünmez.
-- Yaptırım verisi 24 saatten eskiyse tarama ekranında uyarı şeridi görünür.
-- Her eşleşme adayı skoru, eşleşme nedenleri ve **kaynak bağlantısıyla** gösterilir; elemek
-  gerekçe ister, gerekçe denetim izinde kalır.
-- Belgeden çıkan hiçbir bilgi onaysız kütüğe girmez: öneriler kanıt metniyle birlikte
-  kabul/ret için listelenir.
+- **Sayfa başlığı** (`Baslik`): geri bağlantısı, başlık, açıklama, düğmeler, altta en çok beş sayı.
+  Sayı bir listeye karşılık geliyorsa bağlantıdır.
+- **Karşılaştırma** (tarama sayfası): müşteri kaydı ile listedeki kayıt alan alan yan yana. Her satır
+  Aynı, Benzer, Farklı ya da Bilinmiyor der ve motor puanına etkisini yazar. "+" bulguyu gerekçeye taşır.
+- **Karar paneli**: "Farklı, ele" ve "Aynı, onayla" aynı boyda ve aynı ağırlıktadır; ürün taraf tutmaz.
+  Eleme gerekçe ister.
+- **Puan halkası ve eşik bandı**: puan, kurumun kendi eşikleriyle aynı eksende görünür.
+- **Uyarı şeridi**: başlığın hemen altında; yarım sonuç, bayat liste, gecikmiş iş.
+- **Yüklenemedi**: veri gelmediyse kart bunu söyler; boş liste yalnız gerçekten boşsa görünür.
+- **Hareket**: yalnız renk ve basma geri bildirimi, en çok 140 ms. `prefers-reduced-motion` hepsini kapatır.
 
 ## Do's and Don'ts
 
-- Don't: başarısız ya da sonuçsuz taramayı "temiz" diliyle göstermek.
-- Don't: bileşen koduna marka rengi veya değeri gömmek.
-- Do: her bulguyu kaynağına bağlamak; kaynaksız bulgu gösterilmez.
+- Do: her bulguyu kaynağına ve liste sürümüne bağla.
+- Do: saatleri Türkiye saatiyle, ülkeleri adıyla yaz.
+- Do: rolün yapamayacağı eylemi çizme; ŞİB kaydının varlığını yetkisiz role sezdirme.
+- Don't: başarısız, yarım ya da hiç yapılmamış taramayı "temiz" diliyle ya da yeşille göster.
+- Don't: metni taralı dokunun üstüne yaz.
+- Don't: onay ile elemeyi farklı ağırlıkta çiz.
+- Don't: sayfayı kaldırıp işlevini başka sayfaya göm; harita `docs/arayuz-islev-envanteri.md`.

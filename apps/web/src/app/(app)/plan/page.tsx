@@ -205,7 +205,7 @@ export default async function PlanPage() {
           ) : statements.length === 0 ? (
             <p className="mt-3 text-sm text-muted">Henüz kapanmış dönem yok.</p>
           ) : (
-            <div className="mt-3 overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Kapanmış dönemler çizelgesi" className="mt-3 overflow-x-auto">
               <table className="data-table min-w-[30rem]">
                 <thead>
                   <tr>

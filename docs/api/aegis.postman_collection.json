@@ -2330,6 +2330,29 @@
           }
         },
         {
+          "name": "Get Activity",
+          "request": {
+            "description": "Son günlerin tarama sayısı ve kayıtların güncel tarama durumu (panel grafikleri).",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "screenings",
+                "activity"
+              ],
+              "raw": "{{baseUrl}}/screenings/activity"
+            }
+          }
+        },
+        {
           "name": "Dataset Freshness",
           "request": {
             "description": "Yaptırım veri kümelerinin tazeliğini döndürür (bayatlık > 24 sa işaretlenir).\n\nVeri bayatsa tarama sonucu \"temiz\" görünse bile güvenilmezdir; bu uç, arayüzün\nkullanıcıyı uyarabilmesi içindir.",

@@ -245,7 +245,7 @@ export default async function MonitoringPage({
         />
       )}
       </div>
-      <aside className="min-w-0 space-y-3 lg:col-span-4">
+      <aside aria-label="Son koşu ve bildirimler" className="min-w-0 space-y-3 lg:col-span-4">
         <section className="panel p-5 md:p-6">
           <h2 className="section-title mb-3">Son koşu</h2>
           {runs === null ? (

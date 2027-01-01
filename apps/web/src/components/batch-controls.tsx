@@ -268,7 +268,7 @@ export function BatchRowsTable({
           {error}
         </p>
       )}
-      <div className="relative overflow-x-auto">
+      <div tabIndex={0} role="region" aria-label="Satır çizelgesi" className="relative overflow-x-auto">
         <table className="data-table min-w-[44rem]">
           <caption className="sr-only">Toplu tarama sonuçları</caption>
           <thead>

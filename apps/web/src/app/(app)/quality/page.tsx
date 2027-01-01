@@ -138,7 +138,7 @@ export default async function QualityPage() {
           {q.history.length === 0 ? (
             <p className="text-sm text-muted">Henüz kayıtlı ölçüm yok. Haftalık ölçüm Pazartesi sabahı alınır.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Eğilim çizelgesi" className="overflow-x-auto">
             <table className="data-table min-w-[26rem]">
               <thead>
                 <tr>

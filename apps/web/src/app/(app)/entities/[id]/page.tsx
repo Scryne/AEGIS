@@ -338,7 +338,7 @@ export default async function EntityDetailPage({
             ) : attributes.length === 0 ? (
               <p className="text-sm text-muted">Kayıt yok.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" aria-label="Veri kaynakları çizelgesi" className="overflow-x-auto">
             <table className="data-table min-w-[34rem]">
                 <thead>
                   <tr>

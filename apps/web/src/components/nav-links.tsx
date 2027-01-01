@@ -75,7 +75,7 @@ function Arama({ kisayol = false }: { kisayol?: boolean }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [kisayol]);
   return (
-    <form action="/entities" role="search" className="relative">
+    <form action="/entities" role="search" aria-label="Hızlı arama" className="relative">
       <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
       <input
         ref={ref}
@@ -177,7 +177,7 @@ export function AppShell({ items, account, children }: { items: NavItem[]; accou
       >
         İçeriğe geç
       </a>
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-4 overflow-y-auto px-3 pt-5 pb-3 lg:flex">
+      <aside aria-label="Yan menü" className="sticky top-0 hidden h-dvh flex-col gap-4 overflow-y-auto px-3 pt-5 pb-3 lg:flex">
         <Link href="/dashboard" aria-label="AEGIS, panele git" className="self-start rounded-md px-3">
           <Wordmark />
         </Link>
@@ -219,7 +219,7 @@ export function AppShell({ items, account, children }: { items: NavItem[]; accou
       )}
 
       <div className="min-w-0">
-        <div className="sticky top-0 z-20 flex h-14 items-center justify-between bg-bg/95 px-3.5 lg:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-bg/95 px-3.5 lg:hidden">
           <Link href="/dashboard" aria-label="AEGIS, panele git">
             <Wordmark />
           </Link>
@@ -227,7 +227,7 @@ export function AppShell({ items, account, children }: { items: NavItem[]; accou
             <Menu aria-hidden="true" className="size-4" />
             Menü
           </button>
-        </div>
+        </header>
         <main id="icerik" tabIndex={-1} className="px-2 pb-4 outline-none lg:py-3 lg:pr-3.5 lg:pl-0">
           {children}
         </main>

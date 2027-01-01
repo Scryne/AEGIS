@@ -73,11 +73,17 @@ class Istemci:
 
     def giris(self) -> None:
         r = self.http.post("/api/v1/auth/register", json=ORG)
-        if r.status_code not in (201, 409):
+        # Kayıt kapalıysa (403) kurum daha önce açılmış olabilir; giriş bunu söyler.
+        if r.status_code not in (201, 403, 409):
             raise RuntimeError(f"kayıt -> {r.status_code}: {r.text[:200]}")
         r = self.http.post(
             "/api/v1/auth/login", json={"email": ORG["email"], "password": ORG["password"]}
         )
+        if r.status_code == 401:
+            raise RuntimeError(
+                "Kurum hesabı yok ve kayıt kapalı: API'yi SELF_REGISTRATION_ENABLED=true ile "
+                "başlatıp yeniden deneyin."
+            )
         r.raise_for_status()
         self.token = r.json()["access_token"]
 

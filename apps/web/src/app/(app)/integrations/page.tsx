@@ -147,7 +147,7 @@ export default async function IntegrationsPage() {
                   </div>
                   {canManageHooks && <WebhookActions id={h.id} active={h.active} />}
                 </div>
-                <div className="relative overflow-x-auto">
+                <div tabIndex={0} role="region" aria-label="Son teslimler" className="relative overflow-x-auto">
                   <table className="data-table min-w-[34rem]">
                     <caption className="sr-only">Son teslimler</caption>
                     <thead>

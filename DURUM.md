@@ -3,7 +3,18 @@
 > **Ne bu dosya:** sertifika değil **envanter**. Ölçülen gerçek durum; "çalışmıyor" yazan satır
 > kusur değil, kayıt. Kapanış standardı: `ScryneOS/🎯 100-Command-Center/Kapanis-Standardi.md`
 
-**Ölçüm tarihi:** 2026-12-31 (kod denetimi; önceki: 2026-11-25)
+**Ölçüm tarihi:** 2027-01-02 (arayüz baştan; önceki: 2026-12-31 kod denetimi)
+
+## 2027-01-02: arayüz baştan
+
+- Bütün sayfalar yeni görünüme geçti (`DESIGN.md`); adresler, sayfalar ve işlevler yerinde, eşleştirme
+  `docs/arayuz-islev-envanteri.md` içinde.
+- **Ekrana gelenler:** kayıt düzenleme, bağ ekleme ve kaldırma, mükerrer kaydı birleştirme, başarısız taramayı yineleme,
+  eşleşmede alan alan karşılaştırma. Olumsuz haber açılırken adların Google News'e gittiği yazıyor.
+- **Davranış değişikliği:** `POST /auth/register` varsayılan kapalı; çıkış oturumu sunucuda da kapatıyor.
+- **Ölçüm:** 455 hızlı + 184 entegrasyon + 25 web testi; ruff, mypy, eslint, tsc, `next build`, `pnpm audit --prod` temiz.
+  Dört rol, 17 sayfa, 390 ve 1440 px: axe-core bulgusu 0, yatay taşma yok. 12 uçtan uca akış ve en uzun ad denemesi geçti.
+- **Doğrulanmadı:** 2026-12-31 listesi aynen geçerli; `security` işi pillow yüzünden kırmızı.
 
 ## 2026-12-31: kod denetimi (arayüz tasarımı kapsam dışı)
 

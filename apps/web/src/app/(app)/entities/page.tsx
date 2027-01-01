@@ -77,7 +77,7 @@ export default async function EntitiesPage({
             <h2 id="liste-baslik" className="section-title shrink-0">
               Kayıtlı varlıklar
             </h2>
-            <form method="get" role="search" className="flex w-full gap-2 sm:max-w-sm">
+            <form method="get" role="search" aria-label="Varlıklarda ara" className="flex w-full gap-2 sm:max-w-sm">
               <input
                 type="search"
                 name="q"

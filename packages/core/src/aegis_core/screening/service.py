@@ -20,7 +20,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import case, func, select, text
@@ -840,6 +840,91 @@ async def screening_overview(session: AsyncSession) -> ScreeningOverview:
     return ScreeningOverview(
         failed=int(row[0]), pending=int(row[1]), confirmed=int(row[2]), queue_total=int(row[3])
     )
+
+
+@dataclass(frozen=True)
+class DailyActivity:
+    """Bir günde başlatılan koşular."""
+
+    day: date
+    total: int
+    failed: int
+
+
+async def daily_activity(session: AsyncSession, *, days: int) -> list[DailyActivity]:
+    """Son ``days`` günün (bugün dahil, Türkiye saati) koşu sayısı; koşusuz gün sıfırla döner."""
+    rows = await session.execute(
+        text(
+            """
+            WITH gun AS (
+                SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - g) AS day
+                FROM generate_series(0, CAST(:days AS integer) - 1) AS g
+            )
+            SELECT gun.day, count(s.id) AS total,
+                   count(s.id) FILTER (WHERE s.status = 'failed') AS failed
+            FROM gun LEFT JOIN screening AS s
+              ON s.created_at >= (gun.day::timestamp AT TIME ZONE 'Europe/Istanbul')
+             AND s.created_at < ((gun.day + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')
+            GROUP BY gun.day ORDER BY gun.day
+            """
+        ),
+        {"days": days},
+    )
+    return [DailyActivity(day=r.day, total=int(r.total), failed=int(r.failed)) for r in rows]
+
+
+_ENTITY_STATES = text(
+    f"""
+    WITH guncel AS (
+        SELECT s.id, s.entity_id, s.status, s.subjects FROM screening AS s WHERE {_CURRENT_RUNS}
+    ),
+    -- Kaydın kendi dosyası: bütün özneleri ve adaylarıyla.
+    dosya AS (
+        SELECT g.entity_id AS entity_id, g.status = 'failed' OR EXISTS (
+                   SELECT 1 FROM jsonb_array_elements(g.subjects) AS o
+                   WHERE o->>'outcome' IN ('failed', 'truncated')
+               ) AS eksik, m.decision
+        FROM guncel AS g LEFT JOIN match_candidate AS m ON m.screening_id = g.id
+        WHERE g.entity_id IS NOT NULL
+    ),
+    -- Başka bir dosyada ilgili kişi/ortak olarak taranmış kayıt: yalnız kendi öznesi.
+    ozne AS (
+        SELECT CAST(o->>'entity_id' AS uuid) AS entity_id,
+               COALESCE(o->>'outcome', 'failed') <> 'ok' AS eksik, m.decision
+        FROM guncel AS g CROSS JOIN LATERAL jsonb_array_elements(g.subjects) AS o
+        LEFT JOIN match_candidate AS m ON m.screening_id = g.id AND m.subject_key = o->>'key'
+        WHERE o->>'entity_id' IS NOT NULL
+    ),
+    durum AS (
+        SELECT e.id,
+            CASE
+                WHEN count(b.entity_id) = 0 THEN 'unscreened'
+                WHEN bool_or(b.decision = 'confirmed') THEN 'confirmed'
+                WHEN bool_or(b.decision = 'pending') THEN 'pending'
+                WHEN bool_or(b.eksik) THEN 'no_result'
+                WHEN bool_or(b.decision = 'dismissed') THEN 'dismissed'
+                ELSE 'clear'
+            END AS state
+        FROM entity AS e
+        LEFT JOIN (SELECT * FROM dosya UNION ALL SELECT * FROM ozne) AS b ON b.entity_id = e.id
+        WHERE e.status = 'active' GROUP BY e.id
+    )
+    SELECT state, count(*) AS n FROM durum GROUP BY state
+    """  # noqa: S608 — sabit metin; kullanıcı girdisi içermez
+)
+
+
+async def entity_states(session: AsyncSession) -> dict[str, int]:
+    """Etkin kayıtları güncel tarama durumuna göre sayar; en ağır durum kazanır.
+
+    Başarısız, yarım ya da aday listesi kesik tarama ``no_result``tır, hiçbir zaman ``clear``.
+    """
+    counts = dict.fromkeys(
+        ("confirmed", "pending", "no_result", "unscreened", "dismissed", "clear"), 0
+    )
+    for row in await session.execute(_ENTITY_STATES):
+        counts[row.state] = int(row.n)
+    return {"total": sum(counts.values()), **counts}
 
 
 async def list_review_queue(

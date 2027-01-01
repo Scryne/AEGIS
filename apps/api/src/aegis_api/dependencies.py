@@ -104,8 +104,8 @@ async def get_principal(
         # ValueError: imzası geçerli ama claim'i çözümsüz token (ör. UUID olmayan
         # sub) 500 değil 401 üretmeli.
         raise UnauthorizedError("Geçersiz veya süresi dolmuş token.") from exc
-    # Ekipten çıkarılan kullanıcının elindeki jeton süresi dolmadan da geçersizdir.
-    if await is_token_revoked(request.app.state.redis, user_id, payload.iat):
+    # Ekipten çıkarılan ya da çıkış yapanın elindeki jeton süresi dolmadan da geçersizdir.
+    if await is_token_revoked(request.app.state.redis, user_id, payload.iat, payload.sid):
         raise UnauthorizedError("Oturum sonlandırıldı; yeniden giriş yapın.")
     # Rol jetondan değil üyelikten okunur: düşürülen rol ve kapatılan hesap hemen etkilidir.
     async with _session_factory(request)() as session:

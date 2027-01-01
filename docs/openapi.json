@@ -1838,6 +1838,31 @@
         "title": "CommentResponse",
         "type": "object"
       },
+      "DailyScreeningCount": {
+        "description": "Bir günde (Türkiye saati) başlatılan tarama sayısı.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "total",
+          "failed"
+        ],
+        "title": "DailyScreeningCount",
+        "type": "object"
+      },
       "DatasetFreshnessResponse": {
         "description": "Veri tazeliği raporu — bayat veri kümesi varsa ``stale`` işaretlenir.",
         "properties": {
@@ -2762,6 +2787,50 @@
           "created_at"
         ],
         "title": "EntityResponse",
+        "type": "object"
+      },
+      "EntityScreeningStates": {
+        "description": "Etkin kayıtların tarama durumuna göre dağılımı; her kayıt tek kutuda sayılır.",
+        "properties": {
+          "clear": {
+            "title": "Clear",
+            "type": "integer"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "integer"
+          },
+          "no_result": {
+            "title": "No Result",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unscreened": {
+            "title": "Unscreened",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "confirmed",
+          "pending",
+          "no_result",
+          "unscreened",
+          "dismissed",
+          "clear"
+        ],
+        "title": "EntityScreeningStates",
         "type": "object"
       },
       "EntityUpdateRequest": {
@@ -5599,6 +5668,27 @@
         "title": "ScoreHistoryItem",
         "type": "object"
       },
+      "ScreeningActivityResponse": {
+        "description": "Panel grafikleri: günlük tarama ve kayıtların dağılımı.",
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/DailyScreeningCount"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "entities": {
+            "$ref": "#/components/schemas/EntityScreeningStates"
+          }
+        },
+        "required": [
+          "daily",
+          "entities"
+        ],
+        "title": "ScreeningActivityResponse",
+        "type": "object"
+      },
       "ScreeningCreateRequest": {
         "description": "Tarama koşusu isteği: birincil özne + (varsa) ilgili kişiler.",
         "properties": {
@@ -8298,6 +8388,41 @@
         ]
       }
     },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Oturumu sunucuda kapatır: kopyalanmış erişim ve yenileme jetonları da geçersiz olur.\n\nKimliği yenileme jetonu kanıtlar; erişim jetonu o an dolmuş olabilir. Geçersiz jeton zaten\noturum açamaz, yanıt yine 204'tür. ``sid`` taşımayan eski jetonda oturum ayırt edilemez,\nkullanıcının bütün oturumları kapanır.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "description": "Geçerli token'a karşılık gelen kullanıcıyı döndürür.",
@@ -8485,7 +8610,7 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "description": "Yeni bir organizasyon ve owner kullanıcı oluşturur.",
+        "description": "Yeni bir organizasyon ve owner kullanıcı oluşturur (``SELF_REGISTRATION_ENABLED`` açıksa).",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -14640,6 +14765,84 @@
           }
         },
         "summary": "Run Screening",
+        "tags": [
+          "screenings"
+        ]
+      }
+    },
+    "/api/v1/screenings/activity": {
+      "get": {
+        "description": "Son günlerin tarama sayısı ve kayıtların güncel tarama durumu (panel grafikleri).",
+        "operationId": "get_activity_api_v1_screenings_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningActivityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Activity",
         "tags": [
           "screenings"
         ]

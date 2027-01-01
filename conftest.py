@@ -214,6 +214,7 @@ def api_client(app_database_url: str, redis_url: str) -> Iterator[object]:
     os.environ["DATABASE_URL"] = app_database_url
     os.environ["REDIS_URL"] = redis_url
     os.environ["AUTH_SECRET"] = TEST_AUTH_SECRET
+    os.environ["SELF_REGISTRATION_ENABLED"] = "true"  # testler kurumlarını bu uçtan açar
     os.environ["FIELD_ENCRYPTION_KEY"] = TEST_FIELD_ENCRYPTION_KEY
     get_settings.cache_clear()
 

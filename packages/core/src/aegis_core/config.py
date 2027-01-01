@@ -147,6 +147,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
     refresh_token_expire_days: int = 30
     password_reset_expire_minutes: int = 30
+    # Dışarıdan kurum açma (POST /auth/register). Varsayılan kapalı: kurum hesabını operatör
+    # ``scripts/kiraci_ac.py`` ile açar. Demo ve yük betikleri bu kolu açar.
+    self_registration_enabled: bool = False
 
     # ── Oran sınırlama (login/register brute-force) ──────────────────────────
     auth_rate_limit_attempts: int = 5  # e-posta başına pencere içi deneme

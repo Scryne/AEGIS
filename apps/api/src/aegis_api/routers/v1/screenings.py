@@ -21,7 +21,7 @@ ama yapamadık" bilgisi denetim izinin parçasıdır.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -204,6 +204,34 @@ class ScreeningOverviewResponse(BaseModel):
     confirmed: int
     queue_total: int
     """Sonuç vermeyen ya da karar bekleyen adayı olan güncel koşu sayısı."""
+
+
+class DailyScreeningCount(BaseModel):
+    """Bir günde (Türkiye saati) başlatılan tarama sayısı."""
+
+    day: date
+    total: int
+    failed: int
+
+
+class EntityScreeningStates(BaseModel):
+    """Etkin kayıtların tarama durumuna göre dağılımı; her kayıt tek kutuda sayılır."""
+
+    total: int
+    confirmed: int
+    pending: int
+    no_result: int
+    """Son taraması başarısız, yarım ya da aday listesi kesik: temiz sayılmaz."""
+    unscreened: int
+    dismissed: int
+    clear: int
+
+
+class ScreeningActivityResponse(BaseModel):
+    """Panel grafikleri: günlük tarama ve kayıtların dağılımı."""
+
+    daily: list[DailyScreeningCount]
+    entities: EntityScreeningStates
 
 
 class MatchDecisionRequest(BaseModel):
@@ -474,6 +502,22 @@ async def get_overview(
         pending=overview.pending,
         confirmed=overview.confirmed,
         queue_total=overview.queue_total,
+    )
+
+
+@router.get("/activity", response_model=ScreeningActivityResponse)
+async def get_activity(
+    _principal: PrincipalDep,
+    session: TenantSessionDep,
+    days: Annotated[int, Query(ge=1, le=90)] = 14,
+) -> ScreeningActivityResponse:
+    """Son günlerin tarama sayısı ve kayıtların güncel tarama durumu (panel grafikleri)."""
+    return ScreeningActivityResponse(
+        daily=[
+            DailyScreeningCount(day=item.day, total=item.total, failed=item.failed)
+            for item in await screening_service.daily_activity(session, days=days)
+        ],
+        entities=EntityScreeningStates(**await screening_service.entity_states(session)),
     )
 
 

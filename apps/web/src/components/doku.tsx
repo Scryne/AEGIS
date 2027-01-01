@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from "react";
 
-function ciz(canvas: HTMLCanvasElement) {
+function ciz(canvas: HTMLCanvasElement, yukseklik: number) {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   const g = canvas.getContext("2d");
@@ -18,7 +18,8 @@ function ciz(canvas: HTMLCanvasElement) {
   // Dar ekranda metin dokunun tam üstüne düşer; orada iz iyice kısılır.
   const guc = w < 640 ? 0.35 : 1;
 
-  const isik = g.createRadialGradient(w * 0.8, h * 0.45, 0, w * 0.8, h * 0.45, w * 0.42);
+  const y0 = h * yukseklik;
+  const isik = g.createRadialGradient(w * 0.8, y0, 0, w * 0.8, y0, w * 0.42);
   isik.addColorStop(0, `rgba(232,72,12,${0.5 * guc})`);
   isik.addColorStop(0.5, `rgba(140,40,10,${0.26 * guc})`);
   isik.addColorStop(1, "rgba(20,17,14,0)");
@@ -35,7 +36,7 @@ function ciz(canvas: HTMLCanvasElement) {
       for (let a = 0; a <= 6.3; a += 0.05) {
         const r = i * 11 * (1 + 0.1 * Math.sin(3 * a + faz) + 0.06 * Math.sin(5 * a - faz));
         const x = w * merkez + Math.cos(a) * r;
-        const y = h * 0.45 + Math.sin(a) * r * 0.8;
+        const y = y0 + Math.sin(a) * r * 0.8;
         if (a === 0) g.moveTo(x, y);
         else g.lineTo(x, y);
       }
@@ -52,14 +53,15 @@ function ciz(canvas: HTMLCanvasElement) {
   g.fillRect(0, 0, w, h);
 }
 
-export function Doku() {
+/** `yukseklik`: ışımanın merkezi, üstten oran. */
+export function Doku({ yukseklik = 0.45 }: { yukseklik?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const gozcu = new ResizeObserver(() => ciz(canvas));
+    const gozcu = new ResizeObserver(() => ciz(canvas, yukseklik));
     gozcu.observe(canvas);
     return () => gozcu.disconnect();
-  }, []);
+  }, [yukseklik]);
   return <canvas ref={ref} aria-hidden="true" className="absolute inset-0 -z-10 size-full" />;
 }

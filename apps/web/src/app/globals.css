@@ -101,6 +101,11 @@ label {
 }
 
 @layer components {
+  .ince-kaydirma {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+
   .display {
     font-family: var(--font-display);
     font-weight: 600;
@@ -371,6 +376,23 @@ label {
     font-family: var(--font-sans);
     font-size: 0.75rem;
     color: var(--color-muted);
+  }
+}
+
+/* Tanıtım sayfasında ürün ekranı bir kez yükselerek gelir. */
+@keyframes yuksel {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+}
+.yuksel {
+  animation: yuksel 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.tanitim) {
+    scroll-behavior: smooth;
   }
 }
 

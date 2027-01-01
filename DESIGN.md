@@ -153,6 +153,7 @@ başlıkları, solda sabit sayfa menüsü. Kategorideki araçların mavi-gri tab
 
 ## Layout
 
+- Menü ile içerik ve içerik ile ekran kenarı arası eşittir (1,25rem); menü sığmazsa yalnız bağlantılar kayar.
 - Geniş ekranda 15,25rem'lik sabit menü solda, içerik sağda en çok 97rem. Menü üç gruptur: Çalışma,
   Bildirim ve denetim, Hesap; bekleyen iş sayısı ilgili satırda durur.
 - 1024 px altında menü çekmeceye girer; bütün kartlar tek sütuna iner, sayfa yatay kaymaz. Geniş çizelge
@@ -177,7 +178,15 @@ başlıkları, solda sabit sayfa menüsü. Kategorideki araçların mavi-gri tab
 - **Puan halkası ve eşik bandı**: puan, kurumun kendi eşikleriyle aynı eksende görünür.
 - **Uyarı şeridi**: başlığın hemen altında; yarım sonuç, bayat liste, gecikmiş iş.
 - **Yüklenemedi**: veri gelmediyse kart bunu söyler; boş liste yalnız gerçekten boşsa görünür.
-- **Hareket**: yalnız renk ve basma geri bildirimi, en çok 140 ms. `prefers-reduced-motion` hepsini kapatır.
+- **Hareket**: uygulamada yalnız renk ve basma geri bildirimi, en çok 140 ms. `prefers-reduced-motion` hepsini kapatır.
+
+## Tanıtım sayfası
+
+- Koyu kapak, gerçek ürün ekranı ve "Bu iki kayıt aynı şirket mi?" denemesi. Ziyaretçi kararı kendisi verir; sayfa doğru ya da
+  yanlış demez, kaydın nasıl görüneceğini gösterir. Kategorideki demo formlarından bu parçayla ayrılır.
+- Müşteri logosu, kullanıcı sayısı, sertifika ya da fiyat yazılmaz; yoktur. Her iddianın kodda karşılığı olur.
+- İçerik 82rem, bölüm arası 6–9rem. Ürün ekranı bir kez yükselerek gelir (700 ms); hareket azaltma bunu da kapatır.
+- Ekran görüntüleri `apps/web/src/gorseller` altında; panel değişince yeniden çekilir.
 
 ## Do's and Don'ts
 

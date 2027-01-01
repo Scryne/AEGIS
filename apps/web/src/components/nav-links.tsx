@@ -96,7 +96,7 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
   const pathname = usePathname();
   const groups = [...new Set(items.map((item) => item.group))];
   return (
-    <nav aria-label="Ana menü" className="space-y-4">
+    <nav aria-label="Ana menü" className="space-y-4 lg:[@media(max-height:50rem)]:space-y-2.5">
       {groups.map((group) => (
         <div key={group}>
           <div className="px-3 pb-1 text-xs text-muted">{group}</div>
@@ -112,7 +112,7 @@ function Links({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => voi
                       href={item.href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
-                      className={`flex min-h-10 items-center gap-2.5 rounded-md px-3 text-sm font-[560] transition-colors lg:min-h-9 ${
+                      className={`flex min-h-10 items-center gap-2.5 rounded-md px-3 text-sm font-[560] transition-colors lg:min-h-9 lg:[@media(max-height:50rem)]:min-h-8 ${
                         active ? "bg-fg text-white" : "text-[#453f38] hover:bg-border"
                       }`}
                     >
@@ -177,13 +177,16 @@ export function AppShell({ items, account, children }: { items: NavItem[]; accou
       >
         İçeriğe geç
       </a>
-      <aside aria-label="Yan menü" className="sticky top-0 hidden h-dvh flex-col gap-4 overflow-y-auto px-3 pt-5 pb-3 lg:flex">
+      <aside aria-label="Yan menü" className="sticky top-0 hidden h-dvh flex-col gap-4 pt-5 pb-3 pl-3 lg:flex [@media(max-height:50rem)]:gap-3 [@media(max-height:50rem)]:pt-4">
         <Link href="/dashboard" aria-label="AEGIS, panele git" className="self-start rounded-md px-3">
           <Wordmark />
         </Link>
         <Arama kisayol />
-        <Links items={items} />
-        <div className="mt-auto pt-2">{account}</div>
+        {/* Yalnız menü kayar; logo, arama ve hesap yerinde durur. */}
+        <div className="ince-kaydirma min-h-0 flex-1 overflow-y-auto">
+          <Links items={items} />
+        </div>
+        <div className="shrink-0">{account}</div>
       </aside>
 
       {open && (
@@ -228,7 +231,7 @@ export function AppShell({ items, account, children }: { items: NavItem[]; accou
             Menü
           </button>
         </header>
-        <main id="icerik" tabIndex={-1} className="px-2 pb-4 outline-none lg:py-3 lg:pr-3.5 lg:pl-0">
+        <main id="icerik" tabIndex={-1} className="px-2 pb-4 outline-none lg:px-5 lg:py-3">
           {children}
         </main>
       </div>

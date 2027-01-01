@@ -66,8 +66,8 @@ göstermez ya da neden yapılamadığını yazar ("Eşik bandını sahip ve uyum
 
 | No | İşlev | Yeni yeri |
 |---|---|---|
-| D-01 | `/`: herkese açık tanıtım; ürün iddiası (kararı belgeler, vermez), Kimlik → Tarama → Karar → Dosya adımları, girişe bağlantı | `/`: koyu kapak, "Kimlikten dosyaya dört adım" |
-| D-02 | `/`: güvence cümleleri `CLAUDE.md` değişmezleriyle aynı kalır | "Pazarlık konusu olmayanlar" kartı |
+| D-01 | `/`: herkese açık tanıtım; ürün iddiası (kararı belgeler, vermez), Kimlik → Tarama → Karar → Dosya adımları, girişe bağlantı | `/`: koyu kapakta ürün ekranı, denenebilir örnek eşleşme, "Kimlikten dosyaya dört adım" |
+| D-02 | `/`: güvence cümleleri `CLAUDE.md` değişmezleriyle aynı kalır | "Pazarlık konusu olmayanlar" ve rol çizelgesi |
 | D-03 | `/login`: e-posta ve parola, "parolamı unuttum" | `/login`, sağ kart |
 | D-04 | `/login` halleri: hatalı bilgi (hangisi olduğu söylenmez), çok deneme (süreyle), oturum sona erdi, kimlik servisine ulaşılamadı | Aynı kartta; "çıkış yaptınız" ve "oturum sunucuda kapatılamadı" halleri eklendi |
 | D-05 | `/reset-password`: sıfırlama bağlantısı ister; yanıt hesabın var olup olmadığını söylemez; çok deneme hali | `/reset-password`, sağ kart |
